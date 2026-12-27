@@ -45,17 +45,11 @@ impl NameIdMapping {
             ));
         }
         let count = is.read_u16()?;
-        if std::env::var("DBG_DECOMP").is_ok() {
-            eprintln!("DBG nimap count={}", count);
-        }
         self.id_to_name.clear();
         self.name_to_id.clear();
         for _ in 0..count {
             let id = is.read_u16()?;
             let name = is.read_string16()?;
-            if std::env::var("DBG_DECOMP").is_ok() {
-                eprintln!("DBG nimap entry id={} name={:?} pos={}", id, name, is.pos());
-            }
             self.id_to_name.insert(id, name.clone());
             self.name_to_id.insert(name, id);
         }

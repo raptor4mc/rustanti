@@ -248,6 +248,8 @@ name = "luanti-map"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "luanti-irr",
+ "luanti-util",
  "rusqlite",
  "serde_json",
  "zstd",
@@ -256,6 +258,9 @@ dependencies = [
 [[package]]
 name = "luanti-net"
 version = "0.1.0"
+dependencies = [
+ "luanti-util",
+]
 
 [[package]]
 name = "luanti-render"
