@@ -13,6 +13,7 @@ pub mod ieee_float;
 pub mod noise;
 pub mod numeric;
 pub mod serialize;
+pub mod srp;
 pub mod settings;
 pub mod strfnd;
 pub mod string;

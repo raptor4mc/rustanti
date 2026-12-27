@@ -22,9 +22,12 @@
 // client-state gate but report [`ServerPacketHandlerEnv::unported_command`]
 // and are otherwise ignored.
 
+use crate::auth::{decode_srp_verifier_and_salt, encode_srp_verifier, generate_srp_verifier};
 use crate::serverpackets::{
     NetworkPacket, PacketError, PacketResult, ToClientAccessDenied, ToClientHello,
+    ToClientSrpBytesSB,
 };
+use luanti_util::srp::{SrpHashAlgorithm, SrpNgType, SrpVerifier};
 use luanti_util::base64::base64_is_valid;
 use luanti_util::numeric::{int_to_float, modulo360f, wrap_degrees_0_360};
 use luanti_util::serialize::read_u16;
@@ -549,6 +552,12 @@ pub enum ToServerHandler {
     Damage,
     PlayerItem,
     Interact,
+    /// `handleCommand_FirstSrp` (new-account password registration).
+    FirstSrp,
+    /// `handleCommand_SrpBytesA` (SRP-6a client A, computes B).
+    SrpBytesA,
+    /// `handleCommand_SrpBytesM` (SRP-6a proof M verification).
+    SrpBytesM,
     /// Table entry kept but the handler is not ported in this wave (see
     /// module docs).
     Unported(&'static str),
@@ -643,9 +652,21 @@ pub fn to_server_command_table(command: u16) -> Option<ToServerCommandHandler> {
         0x42 => null(),
         0x43 => e("TOSERVER_CLIENT_READY", ServerPacketState::Startup, ToServerHandler::Unported("TOSERVER_CLIENT_READY")),
         0x44..=0x4f => null(),
-        0x50 => e("TOSERVER_FIRST_SRP", ServerPacketState::NotConnected, ToServerHandler::Unported("TOSERVER_FIRST_SRP")),
-        0x51 => e("TOSERVER_SRP_BYTES_A", ServerPacketState::NotConnected, ToServerHandler::Unported("TOSERVER_SRP_BYTES_A")),
-        0x52 => e("TOSERVER_SRP_BYTES_M", ServerPacketState::NotConnected, ToServerHandler::Unported("TOSERVER_SRP_BYTES_M")),
+        0x50 => e(
+            "TOSERVER_FIRST_SRP",
+            ServerPacketState::NotConnected,
+            ToServerHandler::FirstSrp,
+        ),
+        0x51 => e(
+            "TOSERVER_SRP_BYTES_A",
+            ServerPacketState::NotConnected,
+            ToServerHandler::SrpBytesA,
+        ),
+        0x52 => e(
+            "TOSERVER_SRP_BYTES_M",
+            ServerPacketState::NotConnected,
+            ToServerHandler::SrpBytesM,
+        ),
         0x53 => e("TOSERVER_UPDATE_CLIENT_INFO", ServerPacketState::Ingame, ToServerHandler::Unported("TOSERVER_UPDATE_CLIENT_INFO")),
         _ => None,
     }
@@ -795,6 +816,59 @@ pub trait ServerPacketHandlerEnv {
     /// `SendInventory(player, true)`
     fn send_inventory(&mut self, peer_id: u16);
 
+    // --- auth / SRP handshake state (RemoteClient auth fields + script
+    // auth callbacks of the SRP handlers) ---
+    /// `client->enc_pwd`
+    fn client_enc_pwd(&self, _peer_id: u16) -> String {
+        String::new()
+    }
+    /// `client->allowed_auth_mechs` (`isMechAllowed` checks a bit here).
+    fn client_allowed_auth_mechs(&self, _peer_id: u16) -> u32 {
+        0
+    }
+    /// `client->chosen_mech` (`AUTH_MECHANISM_NONE` == 0 when idle).
+    fn client_chosen_mech(&self, _peer_id: u16) -> u32 {
+        0
+    }
+    /// `client->chosen_mech = mech`
+    fn set_client_chosen_mech(&mut self, _peer_id: u16, _mech: u32) {}
+    /// `client->resetChosenMech()`
+    fn reset_client_chosen_mech(&mut self, _peer_id: u16) {}
+    /// `client->create_player_on_auth_success`
+    fn client_create_player_on_auth_success(&self, _peer_id: u16) -> bool {
+        false
+    }
+    /// `client->create_player_on_auth_success = value`
+    fn set_client_create_player_on_auth_success(&mut self, _peer_id: u16, _value: bool) {}
+    /// `m_script->createAuth(name, encpwd)`
+    fn create_auth(&mut self, _name: &str, _encpwd: &str) {}
+    /// `m_script->on_authplayer(name, addr_s, success)`
+    fn on_authplayer(&mut self, _name: &str, _addr_s: &str, _success: bool) {}
+    /// `m_script->setPassword(name, encpwd)`
+    fn set_password(&mut self, _name: &str, _encpwd: &str) -> bool {
+        false
+    }
+    /// `g_settings->getBool("disallow_empty_password")`
+    fn disallow_empty_password(&self) -> bool {
+        false
+    }
+    /// `client->auth_data` (the SRP-6a verifier session state).
+    fn set_client_srp_auth_data(&mut self, _peer_id: u16, _data: Option<SrpVerifier>) {}
+    fn client_srp_auth_data(&self, _peer_id: u16) -> Option<SrpVerifier> {
+        None
+    }
+    /// `porting::secure_rand_fill_buf` hook (salt / server private key b).
+    fn secure_rand_fill_buf(&mut self, buf: &mut [u8]) -> bool {
+        use luanti_util::srp::SecureRand as _;
+        let mut rng = luanti_util::srp::OsSecureRand;
+        rng.fill_buf(buf)
+    }
+    /// `Server::acceptAuth(peer_id, for_sudo_mode)` (sends
+    /// TOCLIENT_AUTH_ACCEPT or TOCLIENT_ACCEPT_SUDO_MODE + client event).
+    fn accept_auth(&mut self, _peer_id: u16, _for_sudo: bool) {}
+    /// `Server::DenySudoAccess(peer_id)` (TOCLIENT_DENY_SUDO_MODE).
+    fn deny_sudo_access(&mut self, _peer_id: u16) {}
+
     // --- diagnostics / omissions ---
     fn warn(&mut self, message: &str);
     /// Called for handlers kept as parse-only stubs in this port.
@@ -853,6 +927,9 @@ fn dispatch_handler<E: ServerPacketHandlerEnv>(
         ToServerHandler::Damage => handle_damage(env, pkt),
         ToServerHandler::PlayerItem => handle_player_item(env, pkt),
         ToServerHandler::Interact => handle_interact(env, pkt),
+        ToServerHandler::FirstSrp => handle_first_srp(env, pkt),
+        ToServerHandler::SrpBytesA => handle_srp_bytes_a(env, pkt),
+        ToServerHandler::SrpBytesM => handle_srp_bytes_m(env, pkt),
         ToServerHandler::Unported(name) => {
             env.unported_command(pkt.get_peer_id(), name);
             Ok(())
@@ -1672,6 +1749,326 @@ fn handle_interact<E: ServerPacketHandlerEnv>(env: &mut E, pkt: &NetworkPacket) 
     Ok(())
 }
 
+/// `Server::isMechAllowed` (clientiface.h): bit test on allowed_auth_mechs.
+fn is_mech_allowed<E: ServerPacketHandlerEnv>(env: &E, peer_id: u16, mech: AuthMechanism) -> bool {
+    (env.client_allowed_auth_mechs(peer_id) & mech.bits()) != 0
+}
+
+/// `Server::handleCommand_FirstSrp`: a new user registering a password (or
+/// an authenticated client changing it in sudo mode).
+#[allow(clippy::too_many_lines)]
+fn handle_first_srp<E: ServerPacketHandlerEnv>(env: &mut E, pkt: &NetworkPacket) -> PacketResult<()> {
+    let peer_id = pkt.get_peer_id();
+    // upstream getClient(peer_id, CS_Invalid) + deref: no client, nothing to do
+    let Some(playername) = env.get_player_name(peer_id) else {
+        return Ok(());
+    };
+    let cstate = env.client_state(peer_id);
+    let addr_s = env.peer_address_string(peer_id).unwrap_or_default();
+
+    let mut pkt = pkt.clone();
+    let salt = pkt.get_string16()?;
+    let verification_key = pkt.get_string16()?;
+    let is_empty = pkt.get_u8()?;
+
+    let empty_disallowed =
+        !env.is_singleplayer() && is_empty == 1 && env.disallow_empty_password();
+
+    // Either this packet is sent because the user is new or to change the password
+    if cstate == ClientState::HelloSent {
+        if !is_mech_allowed(env, peer_id, AuthMechanism::FIRST_SRP) {
+            env.warn(&format!(
+                "Server: Client from {addr_s} tried to set password without being authenticated, or the username being new."
+            ));
+            deny_access(env, peer_id, AccessDeniedCode::UnexpectedData, None)?;
+            return Ok(());
+        }
+
+        if empty_disallowed {
+            env.warn(&format!(
+                "Server: {playername} supplied empty password from {addr_s}"
+            ));
+            deny_access(env, peer_id, AccessDeniedCode::EmptyPassword, None)?;
+            return Ok(());
+        }
+
+        let encpwd = encode_srp_verifier(&verification_key, &salt);
+
+        // It is possible for multiple connections to get this far with the same
+        // player name. In the end only one player with a given name will be emerged
+        // but we still have to be careful here.
+        if env.get_auth(&playername).is_some() {
+            // Another client beat us to it
+            env.warn(&format!(
+                "Server: Client from {addr_s} tried to register {playername} a second time."
+            ));
+            deny_access(env, peer_id, AccessDeniedCode::AlreadyConnected, None)?;
+            return Ok(());
+        }
+
+        env.create_auth(&playername, &encpwd);
+        env.set_client_encrypted_password(peer_id, &encpwd, false);
+
+        env.on_authplayer(&playername, &addr_s, true);
+        env.accept_auth(peer_id, false);
+    } else {
+        if cstate < ClientState::SudoMode {
+            // Client has wrong state: ignore
+            return Ok(());
+        }
+        env.client_event(peer_id, ClientStateEvent::SudoLeave);
+
+        if empty_disallowed {
+            env.send_chat_message(
+                peer_id,
+                CHATMESSAGE_TYPE_SYSTEM,
+                "Changing to an empty password is not allowed.",
+            );
+            return Ok(());
+        }
+
+        let encpwd = encode_srp_verifier(&verification_key, &salt);
+        let success = env.set_password(&playername, &encpwd);
+        if success {
+            env.send_chat_message(
+                peer_id,
+                CHATMESSAGE_TYPE_SYSTEM,
+                "Password change successful.",
+            );
+            env.set_client_encrypted_password(peer_id, &encpwd, false);
+        } else {
+            env.send_chat_message(
+                peer_id,
+                CHATMESSAGE_TYPE_SYSTEM,
+                "Password change failed or unavailable.",
+            );
+        }
+    }
+    Ok(())
+}
+
+/// `Server::handleCommand_SrpBytesA`: client SRP-6a public value A; computes
+/// B and the verifier session, replies with TOCLIENT_SRP_BYTES_S_B.
+#[allow(clippy::too_many_lines)]
+fn handle_srp_bytes_a<E: ServerPacketHandlerEnv>(env: &mut E, pkt: &NetworkPacket) -> PacketResult<()> {
+    let peer_id = pkt.get_peer_id();
+    let Some(playername) = env.get_player_name(peer_id) else {
+        return Ok(());
+    };
+    let cstate = env.client_state(peer_id);
+    let addr_s = env.peer_address_string(peer_id).unwrap_or_default();
+
+    if !((cstate == ClientState::HelloSent) || (cstate == ClientState::Active)) {
+        env.warn(&format!(
+            "Server: got SRP _A packet in wrong state {:?} from {addr_s}. Ignoring.", cstate
+        ));
+        return Ok(());
+    }
+
+    let want_sudo = cstate == ClientState::Active;
+
+    if env.client_chosen_mech(peer_id) != AuthMechanism::NONE.bits() {
+        env.warn(&format!(
+            "Server: got SRP _A packet, while auth is already going on with mech {} from {addr_s} (wantSudo={want_sudo}). Ignoring.",
+            env.client_chosen_mech(peer_id)
+        ));
+        if want_sudo {
+            env.deny_sudo_access(peer_id);
+            return Ok(());
+        }
+        deny_access(env, peer_id, AccessDeniedCode::UnexpectedData, None)?;
+        return Ok(());
+    }
+
+    let mut pkt = pkt.clone();
+    let bytes_a = pkt.get_string16()?;
+    let based_on = pkt.get_u8()?;
+
+    let chosen = if based_on == 0 {
+        AuthMechanism::LEGACY_PASSWORD
+    } else {
+        AuthMechanism::SRP
+    };
+
+    if !is_mech_allowed(env, peer_id, chosen) {
+        if want_sudo {
+            env.warn(&format!(
+                "Server: Player \"{playername}\" from {addr_s} tried to change password using unallowed mech {}",
+                chosen.bits()
+            ));
+            env.deny_sudo_access(peer_id);
+            return Ok(());
+        }
+        env.warn(&format!(
+            "Server: Client tried to authenticate from {addr_s} using unallowed mech {}",
+            chosen.bits()
+        ));
+        deny_access(env, peer_id, AccessDeniedCode::UnexpectedData, None)?;
+        return Ok(());
+    }
+
+    env.set_client_chosen_mech(peer_id, chosen.bits());
+
+    let enc_pwd = env.client_enc_pwd(peer_id);
+    let (salt, verifier) = if based_on == 0 {
+        // generate_srp_verifier_and_salt: fresh 16-byte random salt
+        let mut salt = [0u8; 16];
+        env.secure_rand_fill_buf(&mut salt);
+        let verifier = generate_srp_verifier(&playername, &enc_pwd, &salt);
+        (salt.to_vec(), verifier)
+    } else {
+        match decode_srp_verifier_and_salt(&enc_pwd) {
+            Some((v, s)) => (s, v),
+            None => {
+                // Non-base64 errors should have been catched in the init handler
+                env.warn(&format!(
+                    "Server: User {playername} tried to log in, but srp verifier field was invalid (most likely invalid base64)."
+                ));
+                deny_access(env, peer_id, AccessDeniedCode::ServerFail, None)?;
+                return Ok(());
+            }
+        }
+    };
+
+    // srp_verifier_new with bytes_b == NULL: 32 random bytes for the server
+    // private key (upstream mpz_fill_random)
+    let mut b = [0u8; 32];
+    let b_ok = env.secure_rand_fill_buf(&mut b);
+
+    let ver = if b_ok {
+        SrpVerifier::new(
+            SrpHashAlgorithm::Sha256,
+            SrpNgType::Ng2048,
+            playername.as_bytes(),
+            &salt,
+            &verifier,
+            &bytes_a,
+            Some(&b),
+            &mut luanti_util::srp::FixedRand::new(&[]),
+        )
+    } else {
+        // hook failure maps to SRP_ERR (upstream: srp_verifier_new fails)
+        Err(luanti_util::srp::SrpError::Err)
+    };
+
+    match ver {
+        Ok(ver) => {
+            let bytes_b = ver.bytes_b().to_vec();
+            env.set_client_srp_auth_data(peer_id, Some(ver));
+            let resp = ToClientSrpBytesSB { salt, bytes_b }.serialize()?;
+            env.send_packet(peer_id, &resp);
+        }
+        Err(_) => {
+            env.warn(&format!(
+                "Server: User {playername} tried to log in, SRP-6a safety check violated in _A handler."
+            ));
+            if want_sudo {
+                env.deny_sudo_access(peer_id);
+                env.reset_client_chosen_mech(peer_id);
+                return Ok(());
+            }
+            deny_access(env, peer_id, AccessDeniedCode::UnexpectedData, None)?;
+        }
+    }
+    Ok(())
+}
+
+/// `Server::handleCommand_SrpBytesM`: client proof M; on success
+/// acceptAuth (TOCLIENT_AUTH_ACCEPT / TOCLIENT_ACCEPT_SUDO_MODE), otherwise
+/// AccessDenied(WRONG_PASSWORD).
+#[allow(clippy::too_many_lines)]
+fn handle_srp_bytes_m<E: ServerPacketHandlerEnv>(env: &mut E, pkt: &NetworkPacket) -> PacketResult<()> {
+    let peer_id = pkt.get_peer_id();
+    let Some(playername) = env.get_player_name(peer_id) else {
+        return Ok(());
+    };
+    let cstate = env.client_state(peer_id);
+    let addr_s = env.peer_address_string(peer_id).unwrap_or_default();
+
+    let want_sudo = cstate == ClientState::Active;
+
+    if !((cstate == ClientState::HelloSent) || (cstate == ClientState::Active)) {
+        env.warn(&format!(
+            "Server: got SRP_M packet in wrong state {:?} from {addr_s}. Ignoring.", cstate
+        ));
+        return Ok(());
+    }
+
+    let mech = env.client_chosen_mech(peer_id);
+    if mech != AuthMechanism::SRP.bits() && mech != AuthMechanism::LEGACY_PASSWORD.bits() {
+        env.warn(&format!(
+            "Server: got SRP_M packet, while auth is going on with mech {mech} from {addr_s} (wantSudo={want_sudo}). Denying."
+        ));
+        if want_sudo {
+            env.deny_sudo_access(peer_id);
+            return Ok(());
+        }
+        deny_access(env, peer_id, AccessDeniedCode::UnexpectedData, None)?;
+        return Ok(());
+    }
+
+    let mut pkt = pkt.clone();
+    let bytes_m = pkt.get_string16()?;
+
+    // upstream dereferences client->auth_data here; the chosen-mech gate
+    // above guarantees it was set by the _A handler.
+    let Some(mut ver) = env.client_srp_auth_data(peer_id) else {
+        deny_access(env, peer_id, AccessDeniedCode::UnexpectedData, None)?;
+        return Ok(());
+    };
+
+    if ver.session_key_length() != bytes_m.len() {
+        env.warn(&format!(
+            "Server: User {playername} at {addr_s} sent bytes_M with invalid length {}",
+            bytes_m.len()
+        ));
+        deny_access(env, peer_id, AccessDeniedCode::UnexpectedData, None)?;
+        return Ok(());
+    }
+
+    let authenticated = ver.verify_session(&bytes_m).is_some();
+    env.set_client_srp_auth_data(peer_id, Some(ver));
+    let bytes_hamk = authenticated.then_some(());
+
+    // skip authentication check for singleplayer world.
+    let is_true_singleplayer =
+        env.is_singleplayer() && playername.eq_ignore_ascii_case("singleplayer");
+    if bytes_hamk.is_none() && !is_true_singleplayer {
+        if want_sudo {
+            env.warn(&format!(
+                "Server: User {playername} at {addr_s} tried to change their password, but supplied wrong (SRP) password for authentication."
+            ));
+            env.deny_sudo_access(peer_id);
+            env.reset_client_chosen_mech(peer_id);
+            return Ok(());
+        }
+
+        env.warn(&format!(
+            "Server: User {playername} at {addr_s} supplied wrong password (auth mechanism: SRP)."
+        ));
+        env.on_authplayer(&playername, &addr_s, false);
+        deny_access(env, peer_id, AccessDeniedCode::WrongPassword, None)?;
+        return Ok(());
+    }
+
+    if env.client_create_player_on_auth_success(peer_id) {
+        env.create_auth(&playername, &env.client_enc_pwd(peer_id));
+
+        if env.get_auth(&playername).is_none() {
+            env.warn(&format!(
+                "Server: {playername} cannot be authenticated (auth handler does not work?)"
+            ));
+            deny_access(env, peer_id, AccessDeniedCode::ServerFail, None)?;
+            return Ok(());
+        }
+        env.set_client_create_player_on_auth_success(peer_id, false);
+    }
+
+    env.on_authplayer(&playername, &addr_s, true);
+    env.accept_auth(peer_id, want_sudo);
+    Ok(())
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
@@ -2092,7 +2489,9 @@ mod tests {
         assert!(to_server_command_table(0x99).is_none());
         // unported entries keep their state gates
         assert_eq!(t(0x50).unwrap().1, ServerPacketState::NotConnected);
-        assert!(matches!(t(0x50).unwrap().2, ToServerHandler::Unported("TOSERVER_FIRST_SRP")));
+        assert!(matches!(t(0x50).unwrap().2, ToServerHandler::FirstSrp));
+        assert!(matches!(t(0x51).unwrap().2, ToServerHandler::SrpBytesA));
+        assert!(matches!(t(0x52).unwrap().2, ToServerHandler::SrpBytesM));
     }
 
     #[test]
@@ -2806,12 +3205,17 @@ mod tests {
 
     #[test]
     fn test_unported_command_reported_with_gate() {
-        // TOSERVER_FIRST_SRP (0x50) is NotConnected: reaches the stub
-        let mut env = RecEnv::new(EnvCfg::default());
-        dispatch(&mut env, &[0x00, 0x50]).unwrap();
-        assert!(env.rec.contains(&Rec::Unported("TOSERVER_FIRST_SRP".to_string())));
+        // TOSERVER_FIRST_SRP (0x50) is ported now (see srp_login tests).
 
-        // TOSERVER_REQUEST_MEDIA (0x40) is Startup: needs a ser ver
+        // TOSERVER_UPDATE_CLIENT_INFO (0x53) is still an unported stub
+        // (Ingame gate).
+        let mut env = RecEnv::new(EnvCfg::active());
+        dispatch(&mut env, &[0x00, 0x53]).unwrap();
+        assert!(env
+            .rec
+            .contains(&Rec::Unported("TOSERVER_UPDATE_CLIENT_INFO".to_string())));
+
+        // TOSERVER_REQUEST_MEDIA (0x40) is Startup: needs a server
         let mut env = RecEnv::new(EnvCfg {
             ser_ver: SER_FMT_VER_INVALID,
             ..Default::default()

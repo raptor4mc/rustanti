@@ -47,12 +47,15 @@ pub type PacketResult<T> = Result<T, PacketError>;
 pub enum ToClientCommand {
     Hello = 0x02,
     AuthAccept = 0x03,
+    AcceptSudoMode = 0x04,
+    DenySudoMode = 0x05,
     AccessDenied = 0x0A,
     BlockData = 0x20,
     AddNode = 0x21,
     RemoveNode = 0x22,
     Inventory = 0x27,
     MovePlayer = 0x34,
+    SrpBytesSB = 0x60,
 }
 
 /// `ToServerCommand` subset used by the packet structs below.
@@ -456,6 +459,57 @@ impl ToClientAccessDenied {
             reason: pkt.get_u8()?,
             custom_reason: pkt.get_string16()?,
             reconnect: pkt.get_bool()?,
+        })
+    }
+}
+
+/// `TOCLIENT_SRP_BYTES_S_B` (0x60): the SRP challenge — salt and B,
+/// `resp_pkt << salt << bytes_B` (two string16s).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToClientSrpBytesSB {
+    pub salt: Vec<u8>,
+    pub bytes_b: Vec<u8>,
+}
+
+impl ToClientSrpBytesSB {
+    pub const COMMAND: u16 = ToClientCommand::SrpBytesSB as u16;
+
+    pub fn serialize(&self) -> PacketResult<Vec<u8>> {
+        let mut pkt = NetworkPacket::new(Self::COMMAND);
+        pkt.put_string16(&self.salt)?;
+        pkt.put_string16(&self.bytes_b)?;
+        Ok(pkt.old_forge_packet())
+    }
+
+    pub fn deserialize(data: &[u8]) -> PacketResult<Self> {
+        let mut pkt = NetworkPacket::put_raw_packet(data, 0)?;
+        Ok(ToClientSrpBytesSB {
+            salt: pkt.get_string16()?,
+            bytes_b: pkt.get_string16()?,
+        })
+    }
+}
+
+/// `TOCLIENT_ACCEPT_SUDO_MODE` (0x04): sudo auth mechs (upstream sends
+/// AUTH_MECHANISM_FIRST_SRP only).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToClientAcceptSudoMode {
+    pub sudo_auth_mechs: u32,
+}
+
+impl ToClientAcceptSudoMode {
+    pub const COMMAND: u16 = ToClientCommand::AcceptSudoMode as u16;
+
+    pub fn serialize(&self) -> Vec<u8> {
+        let mut pkt = NetworkPacket::new(Self::COMMAND);
+        pkt.put_u32(self.sudo_auth_mechs);
+        pkt.old_forge_packet()
+    }
+
+    pub fn deserialize(data: &[u8]) -> PacketResult<Self> {
+        let mut pkt = NetworkPacket::put_raw_packet(data, 0)?;
+        Ok(ToClientAcceptSudoMode {
+            sudo_auth_mechs: pkt.get_u32()?,
         })
     }
 }
