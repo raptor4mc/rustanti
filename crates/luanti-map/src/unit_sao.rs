@@ -174,9 +174,11 @@ impl UnitSao {
 
     /// `sendOutdatedData`
     pub fn send_outdated_data(&mut self) {
+        let mut out: Vec<crate::activeobject::ActiveObjectMessage> = Vec::new();
+
         if !self.m_armor_groups_sent {
             self.m_armor_groups_sent = true;
-            self.common.m_messages_out.push_back(crate::activeobject::ActiveObjectMessage::new(
+            out.push(crate::activeobject::ActiveObjectMessage::new(
                 self.common.m_id,
                 true,
                 self.generate_update_armor_groups_command(),
@@ -184,27 +186,28 @@ impl UnitSao {
         }
 
         for (track, track_info) in self.m_animation.tracks.iter_mut() {
+            let track = track.clone();
             match track_info.state {
                 TrackAnimationState::Sent => {}
                 TrackAnimationState::NeedsResend => {
-                    self.common.m_messages_out.push_back(crate::activeobject::ActiveObjectMessage::new(
+                    out.push(crate::activeobject::ActiveObjectMessage::new(
                         self.common.m_id,
                         true,
-                        self.generate_update_animation_command(track),
+                        self.generate_update_animation_command(&track),
                     ));
                 }
                 TrackAnimationState::NeedsSpeedResend => {
-                    self.common.m_messages_out.push_back(crate::activeobject::ActiveObjectMessage::new(
+                    out.push(crate::activeobject::ActiveObjectMessage::new(
                         self.common.m_id,
                         true,
-                        self.generate_update_animation_speed_command(track),
+                        self.generate_update_animation_speed_command(&track),
                     ));
                 }
                 TrackAnimationState::Stopped => {
-                    self.common.m_messages_out.push_back(crate::activeobject::ActiveObjectMessage::new(
+                    out.push(crate::activeobject::ActiveObjectMessage::new(
                         self.common.m_id,
                         true,
-                        self.generate_stop_animation_command(track),
+                        self.generate_stop_animation_command(&track),
                     ));
                 }
             }
@@ -214,7 +217,7 @@ impl UnitSao {
         if !self.m_bone_override_sent {
             self.m_bone_override_sent = true;
             for (bone, props) in &self.m_bone_override {
-                self.common.m_messages_out.push_back(crate::activeobject::ActiveObjectMessage::new(
+                out.push(crate::activeobject::ActiveObjectMessage::new(
                     self.common.m_id,
                     true,
                     Self::generate_update_bone_override_command(bone, props),
@@ -224,12 +227,16 @@ impl UnitSao {
 
         if !self.m_attachment_sent {
             self.m_attachment_sent = true;
-            self.common.m_messages_out.push_back(crate::activeobject::ActiveObjectMessage::new(
+            out.push(crate::activeobject::ActiveObjectMessage::new(
                 self.common.m_id,
                 true,
                 // >= 5.19.0-dev protocol
                 self.generate_update_attachment_command(LATEST_PROTOCOL_VERSION),
             ));
+        }
+
+        for msg in out {
+            self.common.m_messages_out.push_back(msg);
         }
     }
 

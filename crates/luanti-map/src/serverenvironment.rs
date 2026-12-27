@@ -463,15 +463,45 @@ impl ServerEnvironment {
     ) -> Vec<u16> {
         let mut added_objects = Vec::new();
         let player_radius_f = player_radius.max(0.0);
-        self.m_ao_manager.get_added_active_objects_around_pos(
-            player_pos,
-            player_name,
-            radius,
-            player_radius_f,
-            current_objects,
-            &mut added_objects,
-            self,
-        );
+        /*
+            Go through the object list,
+            - discard removed/deactivated objects,
+            - discard objects that are too far away,
+            - discard objects that are found in current_objects,
+            - discard objects that are not observed by the player.
+            - add remaining objects to added_objects
+        */
+        for id in self.m_ao_manager.ids() {
+            let Some(rc) = self.m_ao_manager.get_active_object_rc(id) else {
+                continue;
+            };
+            let mut obj = rc.borrow_mut();
+
+            if obj.common().is_gone() {
+                continue;
+            }
+
+            let distance_f = obj.get_base_position().get_distance_from(&player_pos);
+            if obj.get_type() == ActiveObjectType::Player {
+                // Discard if too far
+                if distance_f > player_radius_f && player_radius_f != 0.0 {
+                    continue;
+                }
+            } else if distance_f > radius {
+                continue;
+            }
+
+            if !obj.is_effectively_observed_by(player_name, self) {
+                continue;
+            }
+
+            // Discard if already on current_objects
+            if current_objects.contains(&id) {
+                continue;
+            }
+            // Add to added_objects
+            added_objects.push(id);
+        }
         added_objects
     }
 
@@ -790,8 +820,9 @@ impl ServerEnvironment {
             }
 
             let ids = self.m_ao_manager.ids();
+            let env = self;
             for id in ids {
-                let Some(rc) = self.m_ao_manager.get_active_object_rc(id) else {
+                let Some(rc) = env.m_ao_manager.get_active_object_rc(id) else {
                     continue;
                 };
                 if rc.borrow().common().is_gone() {
@@ -799,7 +830,6 @@ impl ServerEnvironment {
                 }
 
                 // Step object
-                let mut env = self;
                 let mut obj = rc.borrow_mut();
                 obj.step(env, dtime, send_recommended);
                 // Read messages from object
@@ -1436,7 +1466,8 @@ impl ServerEnvironment {
             let Some(rc) = self.m_ao_manager.get_active_object_rc(id) else {
                 return;
             };
-            let c = rc.borrow().common();
+            let b = rc.borrow();
+            let c = b.common();
             (c.m_static_exists, c.m_static_block)
         };
         if !static_exists {
@@ -1498,7 +1529,8 @@ impl ServerEnvironment {
             let Some(rc) = self.m_ao_manager.get_active_object_rc(id) else {
                 return;
             };
-            rc.borrow().common().m_static_block
+            let b = rc.borrow();
+            b.common().m_static_block
         };
         if let Some(block) = self.m_map.emerge_block(static_block, false) {
             if !block.store_active_object(id) {
@@ -1544,7 +1576,7 @@ impl ServerEnvironment {
     /// `listAllLoadableBlocks` — for the in-memory map slice every loaded
     /// block is loadable (databases do not retain unloaded block lists in
     /// this slice; the SQLite/Files database wave exposes them there).
-    pub fn list_all_loadable_blocks(&self) -> Vec<V3s16> {
+    pub fn list_all_loadable_blocks(&mut self) -> Vec<V3s16> {
         self.list_all_loaded_blocks()
     }
 }

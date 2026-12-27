@@ -12,6 +12,9 @@
 //   (the `con::Connection` core, single-threaded step-driven port)
 // - [`serverpackets`]: `networkpacket.{h,cpp}` + `networkprotocol.h`
 //   (typed packet structs with byte-exact serialize/parse)
+// - [`serverhandler`]: `serverpackethandler.cpp` + `serveropcodes.cpp`
+//   (TOSERVER_* opcode table, arg parsing/validation, effect delegation
+//   via [`serverhandler::ServerPacketHandlerEnv`])
 
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
