@@ -7,6 +7,7 @@
 
 pub mod aabb;
 pub mod base64;
+pub mod formspec;
 pub mod hashing;
 pub mod hex;
 pub mod ieee_float;
