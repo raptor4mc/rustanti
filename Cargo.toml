@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/luanti-irr",
+    "crates/luanti-util",
+    "crates/luanti-map",
+    "crates/luanti-ffi",
+    "crates/luanti-render",
+    "crates/luanti-net",
+    "crates/luanti-script",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "LGPL-2.1-or-later"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
