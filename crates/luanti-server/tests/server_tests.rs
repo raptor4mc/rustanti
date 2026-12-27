@@ -10,6 +10,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -38,11 +39,13 @@ const BUILTIN_DIR: &str = "/root/oc/luanti-master/builtin";
 /* Fixture world with a game that registers content                    */
 /* ------------------------------------------------------------------ */
 
+static TEMP_DIR_COUNTER: AtomicU64 = AtomicU64::new(0);
+
 fn temp_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "luanti_rs_server_{name}_{}_{}",
         std::process::id(),
-        std::time::Instant::now().elapsed().as_nanos()
+        TEMP_DIR_COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
     std::fs::create_dir_all(&dir).unwrap();
     dir

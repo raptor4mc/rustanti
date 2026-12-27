@@ -1051,23 +1051,21 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
         let Some(name) = self.get_player_name(peer_id) else {
             return;
         };
-        if let Some(mut sao) = self
-            .players
-            .get(&name)
-            .and_then(|p| p.get_player_sao().cloned())
-        {
-            if let Some(pos) = update.base_position {
-                sao.base_position = IrrV3f::new(pos.x, pos.y, pos.z);
-            }
-            if let Some(pitch) = update.look_pitch {
-                sao.look_pitch = pitch;
-            }
-            if let Some(yaw) = update.player_yaw {
-                sao.yaw = yaw;
-            }
-            if let Some(player) = self.players.get_mut(&name) {
-                player.set_player_sao(sao);
-            }
+        let Some(player) = self.players.get_mut(&name) else {
+            return;
+        };
+        let Some(sao) = player.get_player_sao_mut() else {
+            return;
+        };
+        // In-place SAO mutation (upstream mutates the attached PlayerSAO).
+        if let Some(pos) = update.base_position {
+            sao.base_position = IrrV3f::new(pos.x, pos.y, pos.z);
+        }
+        if let Some(pitch) = update.look_pitch {
+            sao.look_pitch = pitch;
+        }
+        if let Some(yaw) = update.player_yaw {
+            sao.yaw = yaw;
         }
     }
 
@@ -1091,16 +1089,13 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
             return;
         };
         let _ = reason;
-        if let Some(mut sao) = self
-            .players
-            .get(&name)
-            .and_then(|p| p.get_player_sao().cloned())
-        {
-            sao.set_hp_raw(hp.clamp(0, u16::MAX as i32) as u16);
-            if let Some(player) = self.players.get_mut(&name) {
-                player.set_player_sao(sao);
-            }
-        }
+        let Some(player) = self.players.get_mut(&name) else {
+            return;
+        };
+        let Some(sao) = player.get_player_sao_mut() else {
+            return;
+        };
+        sao.set_hp_raw(hp.clamp(0, u16::MAX as i32) as u16);
     }
 
     fn got_block(&mut self, peer_id: u16, pos: NetV3s16) {

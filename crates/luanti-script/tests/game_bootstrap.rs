@@ -15,6 +15,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -62,11 +63,13 @@ const PROBED_CORE_NAMES: &[&str] = &[
 // Synthetic world fixture
 // ---------------------------------------------------------------------------
 
+static TEMP_DIR_COUNTER: AtomicU64 = AtomicU64::new(0);
+
 fn temp_dir(name: &str) -> PathBuf {
 	let dir = std::env::temp_dir().join(format!(
 		"luanti_rs_game_bootstrap_{name}_{}_{}",
 		std::process::id(),
-		std::time::Instant::now().elapsed().as_nanos()
+		TEMP_DIR_COUNTER.fetch_add(1, Ordering::Relaxed)
 	));
 	fs::create_dir_all(&dir).unwrap();
 	dir

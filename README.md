@@ -41,9 +41,33 @@ Box: 2 cores / 7 GB — builds are slow; stagger verification, never build in pa
 | 3 | BE wire arbitration; serverenvironment + SAO stack; Lua content surface (register_node/item/craft); server packet handlers (TOSERVER_*) | ✅ done — 271 tests |
 | 4 | mapgen family + blockmodifier/LBM + voxalgo + emerge + dungeongen + remoteplayer/player DB + auth DB | ✅ done — 377 tests |
 | 5 | luanti-script: env node API, inventory/itemstack surface, SRP-6a + login handshake (bit-exact vs compiled C), async engine, l_server, privs, shutdown state | ✅ done — 465 tests |
-| 6 | net depth (TOCLIENT_* parse, chat module, modchannels), server mod-loading + mod storage + game bootstrap scoreboard, formspec parser | **running** (deleg_0c65bedf, 4 agents) |
-| 7 | server core assembly (Server struct, mods, itemdef registration, storage, shutdown state machine), game bootstrap integration tests → first launchable binary | queued |
+| 6 | net depth (TOCLIENT_* parse, chat module, modchannels), server mod-loading + mod storage + game bootstrap scoreboard, formspec parser | ✅ done — 614 tests |
+| 7 | server core assembly (Server struct, clientiface session layer, player mgmt, config/world setup, SRP login, chat routing, shutdown state machine) → **first launchable binary** (`luanti-server` dedicated server) + full loopback e2e lifecycle test | ✅ done — 635 tests |
 | 8 | render (Vulkan default + OpenGL fallback via RenderBackend trait), client-side prep (content_mapblock mesh data) | queued |
+
+## Wave 7 — what a real official client can/can't do against the binary
+
+`cargo run -p luanti-server -- --world <world> --gameid <gameid>` assembles the
+full dedicated server (config/defaults, world + DB backends, builtin boot, mod
+loading, mod storage, auth/player DBs, MTP listener). Proven end-to-end in
+`crates/luanti-server/tests/dedicated_server_e2e.rs` over the loopback MTP
+harness: INIT → Hello(FIRST_SRP) → FIRST_SRP → AuthAccept → Init2 →
+definitions → Active → PlayerPos (SAO /100 scaling) → chat routing →
+request_shutdown → clean exit, with auth row, player-DB persistence (incl.
+position), mod-storage round-trip and registry counts asserted.
+
+Works against the official client: connection/handshake, first-login SRP
+registration, existing-login SRP verify (incl. deny on wrong password),
+AuthAccept, Init2/definitions state machine, TOSERVER_PLAYERPOS, chat send
+(wire-parse + routing), shutdown announcements.
+
+Still NOT reachable by a real client (documented omissions, parse-level only):
+TOCLIENT_ITEM_DEF/NODE_DEF/ANNOUNCE_MEDIA/MOVE/TIME_OF_DAY/CSM_RESTRICTION_FLAGS
+bodies (recorded, not serialized), TOCLIENT_BLOCK_DATA streaming (no emerge
+queue/block send queue — emerge requests record unported), TOSERVER_CLIENT_READY
+side effects beyond the state event, chat commands, inventory wire sync/actions,
+node punch/dig Lua callbacks, bans, movement anticheat, mod channels. Without
+ITEM_DEF/NODE_DEF/ADD_NODE the client cannot reach a playable world yet.
 
 ## Quirk catalog (must preserve)
 

@@ -202,6 +202,12 @@ impl RemotePlayer {
         self.sao.as_ref()
     }
 
+    /// `RemotePlayer::getPlayerSAO` — mutable access for in-place SAO
+    /// updates (upstream mutates the attached SAO directly).
+    pub fn get_player_sao_mut(&mut self) -> Option<&mut PlayerSao> {
+        self.sao.as_mut()
+    }
+
     /// `RemotePlayer::setPlayerSAO` (asserts no SAO is attached yet upstream;
     /// this port panics on the same condition).
     pub fn set_player_sao(&mut self, sao: PlayerSao) {
