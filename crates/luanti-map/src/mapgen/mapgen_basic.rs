@@ -17,7 +17,7 @@
 
 use super::biomegen::{BiomeGen, BiomeManager, BiomeT, BIOME_NONE};
 use super::cavegen::{CavesNoiseIntersection, CavesRandomWalk, CavernsNoise};
-use super::{MMVManip, VMANIP_FLAG_CAVE};
+use super::MMVManip;
 use crate::irr_math::V3s16;
 use crate::mapnode::{ContentT, MapNode, CONTENT_AIR, CONTENT_IGNORE};
 use crate::nodedef::{NodeDefManager, NodeDrawType};
@@ -121,7 +121,7 @@ impl MapgenBasic {
     }
 
     /// Upstream MapgenBasic::generateBiomes.
-    pub fn generate_biomes(&mut self, vm: &mut MMVManip, ndef: &NodeDefManager, node_min: V3s16, node_max: V3s16) {
+    pub fn generate_biomes(&mut self, vm: &mut MMVManip, _ndef: &NodeDefManager, node_min: V3s16, node_max: V3s16) {
         let em = vm.m_area.get_extent();
         let mut index = 0usize;
 
@@ -176,7 +176,7 @@ impl MapgenBasic {
                                 .get_biome_at_index(index, V3s16::new(x, y, z));
                             biome_y_next = self.biomegen.borrow().get_next_transition_y(y);
                         }
-                        let biome = biome.as_ref().unwrap();
+                        let biome = biome.as_ref().unwrap_or_else(|| panic!("unexpected None in mapgen state"));
 
                         // Add biome to biomemap at first stone surface detected
                         if self.biomemap[index] == BIOME_NONE && is_stone_surface {
@@ -213,7 +213,7 @@ impl MapgenBasic {
                             nplaced = U16_MAX;
                         }
 
-                        let b = biome.as_ref().unwrap();
+                        let b = biome.as_ref().unwrap_or_else(|| panic!("unexpected None in mapgen state"));
                         if river_water_above {
                             if nplaced < depth_riverbed {
                                 vm.m_data[vi as usize] = MapNode::from_content(b.c_riverbed);
@@ -236,7 +236,7 @@ impl MapgenBasic {
                         air_above = false;
                         water_above = false;
                     } else if c == self.c_water_source {
-                        let b = biome.as_ref().unwrap();
+                        let b = biome.as_ref().unwrap_or_else(|| panic!("unexpected None in mapgen state"));
                         vm.m_data[vi as usize] = MapNode::from_content(
                             if y > self.water_level - depth_water_top as i16 {
                                 b.c_water_top
@@ -248,7 +248,7 @@ impl MapgenBasic {
                         air_above = false;
                         water_above = true;
                     } else if c == self.c_river_water_source {
-                        let b = biome.as_ref().unwrap();
+                        let b = biome.as_ref().unwrap_or_else(|| panic!("unexpected None in mapgen state"));
                         vm.m_data[vi as usize] = MapNode::from_content(b.c_river_water);
                         nplaced = 0; // Enable riverbed placement for next surface
                         air_above = false;
@@ -290,7 +290,7 @@ impl MapgenBasic {
 
         for z in node_min.z..=node_max.z {
             for x in node_min.x..=node_max.x {
-                let biome = self.bmgr.get_raw(self.biomemap[index]).unwrap();
+                let biome = self.bmgr.get_raw(self.biomemap[index]).unwrap_or_else(|| panic!("unexpected None in mapgen state"));
 
                 if biome.c_dust == CONTENT_IGNORE {
                     index += 1;

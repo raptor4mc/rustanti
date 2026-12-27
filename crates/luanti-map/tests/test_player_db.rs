@@ -5,6 +5,7 @@
 //! PlayerDatabaseFiles::serialize path (Settings::writeLines key order is
 //! sorted, inventory text follows Inventory::serialize).
 
+#![allow(clippy::approx_constant)]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::PathBuf;

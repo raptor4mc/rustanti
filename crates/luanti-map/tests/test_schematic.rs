@@ -7,8 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use luanti_map::mapgen::schematic::{
-    MTSCHEM_FILE_SIGNATURE, MTSCHEM_MAPNODE_SER_FMT_VER, MTSCHEM_PROB_ALWAYS,
-    MTSCHEM_PROB_ALWAYS_OLD, MTSCHEM_PROB_NEVER, Schematic,
+    MTSCHEM_FILE_SIGNATURE, MTSCHEM_MAPNODE_SER_FMT_VER, MTSCHEM_PROB_ALWAYS, MTSCHEM_PROB_NEVER, Schematic,
 };
 use luanti_map::mapnode::{ContentT, MapNode, CONTENT_AIR};
 use luanti_map::serialization::decompress_zlib;
@@ -161,7 +160,7 @@ fn test_lua_table_serialize() {
 fn test_file_serialize_deserialize_with_replace_names() {
     let size = V3s16::new(3, 3, 3);
     let volume = (size.x * size.y * size.z) as usize;
-    let content_map = [CONTENT_AIR, 1, 2]; // air, stone, lava
+    let _content_map = [CONTENT_AIR, 1, 2]; // air, stone, lava
     let content_map2 = [CONTENT_AIR, 1, 3]; // air, stone, water
     let mut replace_names = HashMap::new();
     replace_names.insert("default:lava".to_string(), "default:water".to_string());

@@ -16,7 +16,6 @@
 use crate::irr_math::V3s16;
 use crate::mapnode::{ContentT, CONTENT_IGNORE};
 use crate::nodedef::NodeDefManager;
-use luanti_util::noise::PcgRandom;
 use std::rc::Rc;
 
 pub type BiomeT = u16;

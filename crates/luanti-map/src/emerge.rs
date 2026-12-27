@@ -222,7 +222,7 @@ impl EmergeManager {
         callbacks: &mut EmergeCallbackList,
         entry_already_exists: &mut bool,
     ) -> bool {
-        let mut count_guard = self.m_peer_queue_count.entry(peer_requested).or_insert(0);
+        let count_guard = self.m_peer_queue_count.entry(peer_requested).or_insert(0);
 
         if (flags & BLOCK_EMERGE_FORCE_QUEUE) == 0 {
             if self.m_blocks_enqueued.len() as u32 >= self.m_qlimit_total {
@@ -276,7 +276,7 @@ impl EmergeManager {
         let count_peer = self
             .m_peer_queue_count
             .get_mut(&bedata.peer_requested)
-            .expect("peer count must exist");
+            .unwrap_or_else(|| panic!("peer count must exist"));
         debug_assert!(*count_peer != 0);
         *count_peer = count_peer.saturating_sub(1);
         Some(bedata)

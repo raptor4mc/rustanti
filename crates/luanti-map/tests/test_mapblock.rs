@@ -6,21 +6,17 @@
 
 mod common;
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use luanti_map::irr_math::V3s16;
-use luanti_map::inventory::Inventory;
 use luanti_map::mapblock::{
     GameDef, MapBlock, MAP_BLOCKSIZE,
 };
 use luanti_map::mapnode::{MapNode, CONTENT_AIR, CONTENT_IGNORE, CONTENT_UNKNOWN};
 use luanti_map::metadata::{IMetadata, InventoryHandle};
-use luanti_map::nodedef::NodeDefManager;
 use luanti_map::serialization::{compress_zlib, decompress_zlib, decompress_zstd, Writer};
 use luanti_util::noise::PcgRandom;
 
-use common::TestGameDef;
 
 fn p(x: i16, y: i16, z: i16) -> V3s16 {
     V3s16::new(x, y, z)

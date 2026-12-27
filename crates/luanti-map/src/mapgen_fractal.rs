@@ -359,7 +359,7 @@ impl MapgenFractal {
     /// Upstream `MapgenFractal::getFractalAtPoint` — all nine formulae
     /// including the Mandelbulb 4D with its `is_zero` divide-by-zero guards.
     pub fn get_fractal_at_point(&self, x: i16, y: i16, z: i16) -> bool {
-        let (mut cx, mut cy, mut cz, mut cw, mut ox, mut oy, mut oz, mut ow);
+        let (cx, cy, cz, cw, mut ox, mut oy, mut oz, mut ow);
 
         if self.julia {
             // Julia set

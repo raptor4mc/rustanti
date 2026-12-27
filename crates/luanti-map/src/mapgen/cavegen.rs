@@ -110,7 +110,7 @@ impl<'a> CavesNoiseIntersection<'a> {
                     + self.csize.y as i32 * self.ystride
                     + (x - nmin.x) as i32; // 3D noise index
                 // Biome of column
-                let mut biome = self.bmgr.get_raw(biomemap[index2d]).unwrap();
+                let mut biome = self.bmgr.get_raw(biomemap[index2d]).unwrap_or_else(|| panic!("unexpected None in mapgen state"));
                 let depth_top = biome.depth_top;
                 let base_filler = depth_top + biome.depth_filler;
                 let depth_riverbed = biome.depth_riverbed;
@@ -126,7 +126,7 @@ impl<'a> CavesNoiseIntersection<'a> {
                 while y >= nmin.y - 1 {
                     // We need this check to make sure that biomes don't generate too far down
                     if y <= biome_y_next {
-                        biome = self.bmgn.get_biome_at_index(index2d, V3s16::new(x, y, z)).unwrap();
+                        biome = self.bmgn.get_biome_at_index(index2d, V3s16::new(x, y, z)).unwrap_or_else(|| panic!("unexpected None in mapgen state"));
                         biome_y_next = self.bmgn.get_next_transition_y(y);
                     }
 
@@ -446,7 +446,7 @@ impl<'a, 'b> CavesRandomWalk<'a, 'b> {
 
         self.ystride = (nmax.x - nmin.x + 1) as i32;
 
-        let ps = self.ps.as_mut().unwrap();
+        let ps = self.ps.as_mut().unwrap_or_else(|| panic!("unexpected None in mapgen state"));
         self.flooded = ps.range(1, 1000).unwrap_or(0) as f32 <= self.large_cave_flooded * 1000.0;
 
         // If flooded:
@@ -459,7 +459,7 @@ impl<'a, 'b> CavesRandomWalk<'a, 'b> {
                 nmin.y + (nmax.y - nmin.y) / 2,
                 nmin.z + (nmax.z - nmin.z) / 2,
             );
-            let biome = self.bmgn.as_ref().unwrap().get_biome_at_point(midp).unwrap();
+            let biome = self.bmgn.as_ref().unwrap_or_else(|| panic!("unexpected None in mapgen state")).get_biome_at_point(midp).unwrap_or_else(|| panic!("unexpected None in mapgen state"));
             if biome.c_cave_liquid.first().copied().unwrap_or(CONTENT_IGNORE) != CONTENT_IGNORE {
                 self.use_biome_liquid = true;
                 let idx = ps
@@ -577,11 +577,11 @@ impl<'a, 'b> CavesRandomWalk<'a, 'b> {
     }
 
     fn ps_range(&mut self, min: i32, max: i32) -> i32 {
-        self.ps.as_mut().unwrap().range(min, max).unwrap_or(0)
+        self.ps.as_mut().unwrap_or_else(|| panic!("unexpected None in mapgen state")).range(min, max).unwrap_or(0)
     }
 
     fn ps_next(&mut self) -> u32 {
-        self.ps.as_mut().unwrap().next()
+        self.ps.as_mut().unwrap_or_else(|| panic!("unexpected None in mapgen state")).next()
     }
 
     /// Upstream CavesRandomWalk::makeTunnel.
@@ -747,9 +747,9 @@ impl<'a, 'b> CavesRandomWalk<'a, 'b> {
 
         let flat_cave_floor = !self.large_cave && self.ps_range(0, 2) == 2;
 
-        let vm = self.vm.as_mut().unwrap();
-        let em = vm.m_area.get_extent();
-        let ps = self.ps.as_mut().unwrap();
+        let vm = self.vm.as_mut().unwrap_or_else(|| panic!("unexpected None in mapgen state"));
+        let _em = vm.m_area.get_extent();
+        let ps = self.ps.as_mut().unwrap_or_else(|| panic!("unexpected None in mapgen state"));
 
         for z0 in d0..=d1 {
             let si = (rs / 2) as i32 - mymax(0, z0.abs() - (rs / 7) as i32 - 1);

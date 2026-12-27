@@ -826,7 +826,13 @@ impl ServerEnvironment {
                 block.set_timestamp_no_changed_flag(self.m_game_time);
                 // If the block timestamp has changed considerably, mark it to
                 // be re-saved.
-                if block.get_timestamp() > block.get_disk_timestamp() + BLOCK_RESAVE_TIMESTAMP_DIFF {
+                // C++ u32 arithmetic wraps; BLOCK_TIMESTAMP_UNDEFINED
+                // (u32::MAX) + diff must wrap too.
+                if block.get_timestamp()
+                    > block
+                        .get_disk_timestamp()
+                        .wrapping_add(BLOCK_RESAVE_TIMESTAMP_DIFF)
+                {
                     block.raise_modified(MOD_STATE_WRITE_AT_UNLOAD, MOD_REASON_BLOCK_EXPIRED);
                 }
 
@@ -1317,21 +1323,18 @@ impl ServerEnvironment {
         // Activate stored objects
         self.activate_objects(blockpos, dtime_s);
 
-        // Run LBMs. The block was stamped with its deactivation time (see
-        // step(), blocks_removed handler), so all LBMs introduced after that
-        // stamp are drained here ("queued LBM" processing).
+        // Run LBMs. The stamp captured above (the block's deactivation
+        // time) gates which LBMs are drained here ("queued LBM" processing);
+        // the timestamp itself was already updated to m_game_time above.
         {
-            let stamp = self
-                .m_map
-                .get_block_no_create_no_ex(blockpos)
-                .map(|b| b.get_timestamp())
-                .unwrap_or(BLOCK_TIMESTAMP_UNDEFINED);
             let stamp = if stamp == BLOCK_TIMESTAMP_UNDEFINED { 0 } else { stamp };
-            let mut effector = std::mem::take(&mut self.m_mod_effector);
-            effector
-                .lbm_mgr
-                .apply_lbms(self, blockpos, stamp, dtime_s as f32);
-            self.m_mod_effector = effector;
+            if self.m_mod_effector.lbm_mgr.is_query_mode() {
+                let mut effector = std::mem::take(&mut self.m_mod_effector);
+                effector
+                    .lbm_mgr
+                    .apply_lbms(self, blockpos, stamp, dtime_s as f32);
+                self.m_mod_effector = effector;
+            }
         }
 
         // Run node timers

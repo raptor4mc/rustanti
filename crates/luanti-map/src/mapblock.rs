@@ -303,7 +303,7 @@ impl MapBlock {
     ////
 
     /// `raiseModified`
-    pub fn raise_modified(&mut self, mut state: u16, reason: u32) {
+    pub fn raise_modified(&mut self, state: u16, reason: u32) {
         if state > self.m_modified {
             self.m_modified = state;
             self.m_modified_reason = reason;
@@ -1215,7 +1215,7 @@ impl MapBlock {
         /*
             NodeMetadata (errors are ignored, upstream warns)
         */
-        let mut res = (|| {
+        let res = (|| {
             let (meta_raw, consumed) = decompress(&is[pos..], version)?;
             pos += consumed;
             if version >= 23 {
@@ -1390,7 +1390,7 @@ impl MapBlock {
                 NodeMetadata (errors are ignored)
             */
             if version >= 14 {
-                let mut res = (|| {
+                let mut res = || {
                     if version <= 15 {
                         let data = cursor.read_string16()?;
                         pos += cursor.pos();
@@ -1416,7 +1416,7 @@ impl MapBlock {
                             &inv_factory,
                         )
                     }
-                });
+                };
                 if let Err(e) = res() {
                     // upstream: "Ignoring an error while deserializing node metadata"
                     let _ = e;

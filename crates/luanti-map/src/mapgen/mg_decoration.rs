@@ -17,7 +17,6 @@ use crate::irr_math::{V2, V3s16};
 pub type V2s16 = V2<i16>;
 use luanti_util::PcgRandom;
 
-use crate::mapblock::MAX_MAP_GENERATION_LIMIT;
 use crate::mapgen::schematic::Schematic;
 use crate::mapnode::{ContentT, MapNode, CONTENT_AIR, CONTENT_IGNORE};
 use crate::voxel::{VoxelArea, VoxelManipulator};

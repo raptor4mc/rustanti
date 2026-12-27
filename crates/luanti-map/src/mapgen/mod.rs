@@ -10,9 +10,8 @@
 //! - `VoxelArea::add_y` index walking on the voxel manip extent.
 
 use crate::irr_math::V3s16;
-use crate::mapnode::{ContentT, MapNode, CONTENT_AIR, CONTENT_IGNORE};
+use crate::mapnode::{ContentT, MapNode, CONTENT_IGNORE};
 use crate::nodedef::NodeDefManager;
-use crate::pointabilities::PointabilityType;
 use crate::voxel::{VoxelArea, VoxelManipulator};
 use luanti_util::noise::FlagDesc;
 use luanti_util::numeric::MAP_BLOCKSIZE;

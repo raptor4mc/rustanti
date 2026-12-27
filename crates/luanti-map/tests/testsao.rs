@@ -23,7 +23,7 @@ use luanti_map::luaentity_sao::LuaEntitySao;
 use luanti_map::map::Map;
 use luanti_map::object_properties::{ObjectProperties, ObjectVisual, StepUpMode};
 use luanti_map::serveractiveobject::{
-    MyGuid, PlayerHPChangeReason, PlayerHPChangeReasonType, SaoCommon, SaoEnvApi, ServerActiveObject,
+    MyGuid, PlayerHPChangeReason, SaoEnvApi, ServerActiveObject,
     ServerEnvironmentScript, TrackAnimSpec, TrackId,
 };
 use luanti_map::serverenvironment::{ClearObjectsMode, ServerEnvironment};
@@ -266,7 +266,7 @@ fn test_ao_attributes() {
 
 #[test]
 fn test_unit_sao_armor_groups() {
-    let mut env = MockEnv::new();
+    let _env = MockEnv::new();
     let mut sao = UnitSao::new(V3f::new(0.0, 0.0, 0.0));
 
     assert_eq!(sao.get_hp(), 1);
@@ -398,7 +398,7 @@ fn test_bone_override_slerp() {
 fn test_unit_sao_attachment() {
     let mut env = MockEnv::new();
     let mut sao = UnitSao::new(V3f::default());
-    let mut parent = UnitSao::new(V3f::default());
+    let parent = UnitSao::new(V3f::default());
 
     let parent_rc: Rc<RefCell<dyn ServerActiveObject>> = Rc::new(RefCell::new(parent));
     // register ids

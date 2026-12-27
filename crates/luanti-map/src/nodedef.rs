@@ -1572,7 +1572,7 @@ impl NodeDefManager {
         }
         let f = &self.m_content_features[id as usize];
         let lighting = f.get_lighting_flags();
-        let (name, selection_box) = (f.name.clone(), f.selection_box.clone());
+        let (_name, selection_box) = (f.name.clone(), f.selection_box.clone());
         let sel_f = f.clone();
         self.m_content_lighting_flag_cache[id as usize] = lighting;
 

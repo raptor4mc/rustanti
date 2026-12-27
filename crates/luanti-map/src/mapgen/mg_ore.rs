@@ -11,7 +11,7 @@
 use std::collections::HashSet;
 
 use luanti_util::noise::{
-    contour, noise_fractal_2d, noise_fractal_3d, InvalidNoiseParamsException, Noise, NoiseParams,
+    contour, noise_fractal_3d, InvalidNoiseParamsException, Noise, NoiseParams,
 };
 use crate::irr_math::V3s16;
 use luanti_util::PcgRandom;

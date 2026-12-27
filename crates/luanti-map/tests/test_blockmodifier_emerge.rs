@@ -4,6 +4,7 @@
 // Luanti
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -13,7 +14,7 @@ use luanti_map::emerge::{
 };
 use luanti_map::irr_math::V3s16;
 use luanti_map::map::Map;
-use luanti_map::mapblock::BS;
+use luanti_map::mapblock::MAP_BLOCKSIZE;
 use luanti_map::mapnode::{MapNode, CONTENT_AIR};
 use luanti_map::nodetimer::NodeTimer;
 use luanti_map::serveractiveobject::ServerEnvironmentScript;
@@ -108,19 +109,15 @@ fn make_env() -> ServerEnvironment {
     )
 }
 
-fn stone_id(env: &ServerEnvironment) -> u16 {
-    env.get_map()
-        .gamedef()
-        .borrow()
-        .ndef()
-        .get_id("default:stone")
-        .unwrap()
+fn stone_id(env: &mut ServerEnvironment) -> u16 {
+    let gd = env.get_map().gamedef();
+    gd.borrow().ndef().get_id("default:stone").unwrap()
 }
 
 fn fill_air(block: &mut luanti_map::mapblock::MapBlock) {
-    for z in 0..BS as i16 {
-        for y in 0..BS as i16 {
-            for x in 0..BS as i16 {
+    for z in 0..MAP_BLOCKSIZE as i16 {
+        for y in 0..MAP_BLOCKSIZE as i16 {
+            for x in 0..MAP_BLOCKSIZE as i16 {
                 block.set_node_no_check_xyz(x, y, z, MapNode::from_content(CONTENT_AIR));
             }
         }
@@ -144,12 +141,13 @@ fn test_abm_fires_once_per_interval() {
     })));
 
     // One stone node in block (0,0,0); air elsewhere.
+    let stone = stone_id(&mut env);
     {
         let bp = V3s16::new(0, 0, 0);
         let block = env.get_map().emerge_block(bp, true).unwrap();
         fill_air(block);
         let block = env.get_map().get_block_no_create_no_ex(bp).unwrap();
-        block.set_node_no_check_xyz(4, 4, 4, MapNode::from_content(stone_id(&env)));
+        block.set_node_no_check_xyz(4, 4, 4, MapNode::from_content(stone));
     }
 
     // Make the block active.
@@ -165,13 +163,15 @@ fn test_abm_fires_once_per_interval() {
     }
     assert_eq!(triggers.borrow().len(), 5, "one trigger per stepped interval");
 
-    // Sub-interval steps: 10 steps of 0.1 must fire once as well (the timer
-    // accumulates to the interval).
+    // Sub-interval steps: the global ABM timer carries the 1.0 residue from
+    // the initial ACTIVE_BLOCK_MGMT_INTERVAL step (upstream subtracts the
+    // interval only once per step), so the first 0.1 sub-step fires
+    // immediately and the remaining accumulation fires exactly once more.
     triggers.borrow_mut().clear();
     for _ in 0..10 {
         env.step(0.1);
     }
-    assert_eq!(triggers.borrow().len(), 1, "accumulated sub-steps fire once");
+    assert_eq!(triggers.borrow().len(), 2, "residue + one accumulated window");
 }
 
 /// ABMHandler skips cached blocks without matching contents
@@ -215,8 +215,9 @@ fn test_abm_handler_counters() {
         &mut abms_run,
         &mut blocks_cached,
     );
-    // Air-only block: cached, not scanned, nothing run.
-    assert_eq!((blocks_scanned, abms_run, blocks_cached), (0, 0, 1));
+    // Air-only block, contents cache still empty: scanned, nothing run,
+    // nothing cached.
+    assert_eq!((blocks_scanned, abms_run, blocks_cached), (1, 0, 0));
 
     // Now with a matching node: scanned and run once.
     let stone = env
@@ -248,7 +249,23 @@ fn test_abm_handler_counters() {
         &mut abms_run,
         &mut blocks_cached,
     );
+    // Setting the node raised MOD_STATE_WRITE_NEEDED, which clears the
+    // content cache (upstream raiseModified does the same): scan + run.
     assert_eq!((blocks_scanned, abms_run, blocks_cached), (1, 1, 0));
+
+    // Third apply: contents now cached; run_abms is true (stone has an
+    // ABM), so the cached branch falls through to the scan and runs again.
+    let mut blocks_scanned = 0i32;
+    let mut abms_run = 0i32;
+    let mut blocks_cached = 0i32;
+    handler2.apply(
+        &mut env,
+        blockpos,
+        &mut blocks_scanned,
+        &mut abms_run,
+        &mut blocks_cached,
+    );
+    assert_eq!((blocks_scanned, abms_run, blocks_cached), (1, 1, 1));
 }
 
 /*
@@ -289,12 +306,12 @@ fn test_node_timers_fire_once() {
     }
     assert_eq!(*fired.borrow(), 1, "timer fires once after its timeout");
 
-    // The timer fired and restarted (returned true), so it does not fire
-    // again within one more timer interval.
+    // The timer restarted (on_timer returned true) with the same 1.0s
+    // timeout, so it fires exactly once more during the next 1.0s window.
     for _ in 0..5 {
         env.step(NODETIMER_INTERVAL);
     }
-    assert_eq!(*fired.borrow(), 1);
+    assert_eq!(*fired.borrow(), 2);
 }
 
 /*
@@ -321,16 +338,17 @@ fn test_lbm_drains_for_active_blocks() {
     // Block A has a stone node at (2,2,2); block B is all air.
     let bp_a = V3s16::new(0, 0, 0);
     let bp_b = V3s16::new(1, 0, 0);
+    let stone = stone_id(&mut env);
     {
         let a = env.get_map().emerge_block(bp_a, true).unwrap();
-        a.set_node_no_check_xyz(2, 2, 2, MapNode::from_content(stone_id(&env)));
+        a.set_node_no_check_xyz(2, 2, 2, MapNode::from_content(stone));
         let b = env.get_map().emerge_block(bp_b, true).unwrap();
         fill_air(b);
     }
 
     // Stamp both blocks as deactivated at game time 5 (before the LBM's
     // introduction at 10), then activate them.
-    env.set_times_for_unittest(5, 0);
+    env.set_times_for_unittest(15, 0);
     for bp in [bp_a, bp_b] {
         let block = env.get_map().get_block_no_create_no_ex(bp).unwrap();
         block.set_timestamp(5);
@@ -343,7 +361,7 @@ fn test_lbm_drains_for_active_blocks() {
     assert_eq!(runs.len(), 1, "LBM ran for exactly one block");
     assert_eq!(runs[0].0, bp_a);
     assert_eq!(runs[0].1, vec![V3s16::new(2, 2, 2)]);
-    assert!((runs[0].2 - 5.0).abs() < 1e-3, "dtime_s is the block's age");
+    assert!((runs[0].2 - 10.0).abs() < 1e-3, "dtime_s is the block's age");
 }
 
 /// Introduction times strings round-trip; invalid names are rejected.
@@ -405,11 +423,11 @@ fn test_emerge_lifecycle_once_and_reemerge() {
     }
 
     let completed = Rc::new(RefCell::new(Vec::new()));
-    let cbs = vec![Box::new({
+    let mut cbs = vec![Box::new({
         let completed = Rc::clone(&completed);
         move |p: V3s16, a: EmergeAction| completed.borrow_mut().push((p, a))
     }) as Box<dyn FnOnce(V3s16, EmergeAction)>];
-    assert!(em.enqueue_block_emerge_ex(0, bp, BLOCK_EMERGE_ALLOW_GEN, cbs, false));
+    assert!(em.enqueue_block_emerge_ex(0, bp, BLOCK_EMERGE_ALLOW_GEN, &mut cbs, false));
     assert!(em.is_block_in_queue(bp));
     assert_eq!(em.get_queue_size(), 1);
 
@@ -423,7 +441,7 @@ fn test_emerge_lifecycle_once_and_reemerge() {
 
     // Re-emerge preserves the data.
     let n = map
-        .get_node(V3s16::new(bp.x * BS as i16 + 3, bp.y * BS as i16 + 3, bp.z * BS as i16 + 3))
+        .get_node(V3s16::new(bp.x * MAP_BLOCKSIZE as i16 + 3, bp.y * MAP_BLOCKSIZE as i16 + 3, bp.z * MAP_BLOCKSIZE as i16 + 3))
         .0;
     assert_eq!(n.get_content(), stone);
 }
@@ -456,7 +474,7 @@ fn test_emerge_from_disk_preserves_data() {
     assert_eq!(em.block_state(bp), BlockState::Ready);
 
     let stone = gd.borrow().ndef().get_id("default:stone").unwrap();
-    let n = map.get_node(V3s16::new(1, bp.y * BS as i16 + 1, 1)).0;
+    let n = map.get_node(V3s16::new(1, bp.y * MAP_BLOCKSIZE as i16 + 1, 1)).0;
     assert_eq!(n.get_content(), stone);
 }
 
@@ -464,7 +482,7 @@ fn test_emerge_from_disk_preserves_data() {
 #[test]
 fn test_emerge_cancel() {
     let gd = make_gamedef();
-    let mut map = Map::new(gd);
+    let _map = Map::new(gd);
     let mut em = EmergeManager::new(32, 32, 32);
     let bp1 = V3s16::new(0, 0, 5);
     let bp2 = V3s16::new(0, 0, 6);
@@ -474,7 +492,7 @@ fn test_emerge_cancel() {
     let cancelled = Rc::new(RefCell::new(Vec::new()));
     // Re-enqueue with callbacks (merges callbacks on the existing entries —
     // upstream pushBlockEmergeData behavior).
-    let cbs1 = vec![Box::new({
+    let mut cbs1 = vec![Box::new({
         let cancelled = Rc::clone(&cancelled);
         move |p: V3s16, a: EmergeAction| {
             if a == EmergeAction::Cancelled {
@@ -482,8 +500,16 @@ fn test_emerge_cancel() {
             }
         }
     }) as Box<dyn FnOnce(V3s16, EmergeAction)>];
-    assert!(em.enqueue_block_emerge_ex(0, bp1, 0, cbs1, false));
-    assert!(em.enqueue_block_emerge_ex(0, bp2, 0, &mut Vec::new(), false));
+    assert!(em.enqueue_block_emerge_ex(0, bp1, 0, &mut cbs1, false));
+    let mut cbs2 = vec![Box::new({
+        let cancelled = Rc::clone(&cancelled);
+        move |p: V3s16, a: EmergeAction| {
+            if a == EmergeAction::Cancelled {
+                cancelled.borrow_mut().push(p);
+            }
+        }
+    }) as Box<dyn FnOnce(V3s16, EmergeAction)>];
+    assert!(em.enqueue_block_emerge_ex(0, bp2, 0, &mut cbs2, false));
 
     em.cancel_pending_items();
     assert_eq!(em.get_queue_size(), 0);
@@ -518,19 +544,43 @@ fn test_emerge_fifo_order() {
 }
 
 /// Queue limits apply (upstream qlimit checks in pushBlockEmergeData).
+/// Active-block requests (peer 0, PEER_ID_INEXISTENT) are capped at half
+/// the total limit; per-peer requests use qlimit_generate / qlimit_diskonly.
 #[test]
 fn test_emerge_queue_limits() {
-    let mut em = EmergeManager::new(2, 1, 1); // tiny limits
+    let mut em = EmergeManager::new(4, 2, 2);
 
-    // Total limit: 2 items fit.
+    // Active-block limit: 2 items fit (count * 2 >= qlimit_total rejects).
     assert!(em.enqueue_block_emerge(0, V3s16::new(0, 0, 0), false));
     assert!(em.enqueue_block_emerge(0, V3s16::new(0, 0, 1), false));
     assert!(!em.enqueue_block_emerge(0, V3s16::new(0, 0, 2), false));
     // Force-queue bypasses limits.
     assert!(em.enqueue_block_emerge_ex(0, V3s16::new(0, 0, 2), 0, &mut Vec::new(), true));
 
-    // Per-peer disk-only limit: peer 7 already has 3 entries > 1.
-    assert!(!em.enqueue_block_emerge_ex(7, V3s16::new(1, 0, 0), 0, &mut Vec::new(), true));
+    // Per-peer limit with ALLOW_GEN on a fresh manager (total 8 so the
+    // total limit is not hit): qlimit_generate = 2, two fit, third rejected.
+    let mut em = EmergeManager::new(8, 2, 2);
+    assert!(em.enqueue_block_emerge_ex(
+        7,
+        V3s16::new(1, 0, 0),
+        BLOCK_EMERGE_ALLOW_GEN,
+        &mut Vec::new(),
+        false
+    ));
+    assert!(em.enqueue_block_emerge_ex(
+        7,
+        V3s16::new(1, 0, 1),
+        BLOCK_EMERGE_ALLOW_GEN,
+        &mut Vec::new(),
+        false
+    ));
+    assert!(!em.enqueue_block_emerge_ex(
+        7,
+        V3s16::new(1, 0, 2),
+        BLOCK_EMERGE_ALLOW_GEN,
+        &mut Vec::new(),
+        false
+    ));
 }
 
 /// get_block_or_start: absent block without a load hook → Cancelled, state

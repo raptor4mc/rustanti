@@ -322,6 +322,10 @@ impl Map {
             n2.set_light(LightBank::Night, 0, f);
             set_node_in_block(&gd, block, relpos, n2);
             modified_blocks.insert(blockpos);
+
+            // Update lighting (upstream map.cpp:209-210)
+            let oldnodes = vec![(p, oldnode)];
+            crate::voxelalgorithms::update_lighting_nodes(self, &oldnodes, modified_blocks);
         }
 
         let block = self.get_block_no_create(blockpos)?;
@@ -496,7 +500,7 @@ impl Map {
                     };
                     let _ = pos;
                     if delete {
-                        if let Some(mut block) = sector.detach_block(y) {
+                        if let Some(block) = sector.detach_block(y) {
                             if let Some(unloaded) = unloaded_blocks.as_deref_mut() {
                                 unloaded.push(block.get_pos());
                             }
@@ -545,7 +549,7 @@ impl Map {
                     continue;
                 }
 
-                let pos = block.get_pos();
+                let _pos = block.get_pos();
                 if block.get_modified() != MOD_STATE_CLEAN && save_before_unloading {
                     let ok = save_hook.as_mut().map(|h| h(block)).unwrap_or(false);
                     if !ok {
@@ -554,7 +558,7 @@ impl Map {
                     saved_blocks_count += 1;
                 }
 
-                if let Some(mut block) = sector.detach_block(y) {
+                if let Some(block) = sector.detach_block(y) {
                     if let Some(unloaded) = unloaded_blocks.as_deref_mut() {
                         unloaded.push(block.get_pos());
                     }

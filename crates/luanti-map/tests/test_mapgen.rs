@@ -54,7 +54,7 @@ fn v5_terrain_once(water_level: i16) -> (VoxelManipulator, i16) {
     let ndef = make_test_nodedef();
     let params = MapgenV5Params::default();
     let mut mg = MapgenV5::new(&params, &ndef, SEED, water_level, 0, csize_small()).unwrap();
-    let (min, max) = {
+    let (_min, _max) = {
         let (nmin, nmax, _, _) =
             luanti_map::mapgen::chunk_bounds(blockpos(), V3s16::new(0, 0, 0));
         (nmin, nmax)
@@ -230,7 +230,7 @@ fn test_fractal_mandelbulb_4d_zero_guards() {
 
 #[test]
 fn test_fractal_terrain_generation_and_determinism() {
-    let ndef = make_test_nodedef();
+    let _ndef = make_test_nodedef();
     let mut params = MapgenFractalParams::default();
     params.spflags = MGFRACTAL_TERRAIN;
     params.fractal = 5;
@@ -239,7 +239,7 @@ fn test_fractal_terrain_generation_and_determinism() {
         let ndef = make_test_nodedef();
         let mut mg = MapgenFractal::new(&params, SEED, 0, csize_small(), 0, 1).unwrap();
         let mut vm = VoxelManipulator::new();
-        let (nmin, nmax, fmin, fmax) = luanti_map::mapgen::chunk_bounds(blockpos(), V3s16::new(0, 0, 0));
+        let (_nmin, _nmax, fmin, fmax) = luanti_map::mapgen::chunk_bounds(blockpos(), V3s16::new(0, 0, 0));
         init_vmanip(&mut vm, fmin, fmax);
         let mut data = BlockMakeData::new(&mut vm, &ndef, blockpos(), V3s16::new(0, 0, 0));
         let ssm = mg.make_chunk(&mut data);
@@ -307,7 +307,7 @@ fn valleys_once_simple(water_level: i16) -> (VoxelManipulator, i16, ()) {
     let mut mg = MapgenValleys::new(&params, SEED, water_level, 0, csize_small(), 0, 1, 2).unwrap();
 
     let mut vm = VoxelManipulator::new();
-    let (nmin, nmax, fmin, fmax) = luanti_map::mapgen::chunk_bounds(blockpos(), V3s16::new(0, 0, 0));
+    let (_nmin, _nmax, fmin, fmax) = luanti_map::mapgen::chunk_bounds(blockpos(), V3s16::new(0, 0, 0));
     init_vmanip(&mut vm, fmin, fmax);
 
     let n2d = (csize_small().x * csize_small().z) as usize;
@@ -399,7 +399,7 @@ fn test_valleys_params_roundtrip_settings() {
 #[test]
 fn test_valleys_spawn_level_avoids_river_channels() {
     let params = MapgenValleysParams::default();
-    let mut mg = MapgenValleys::new(&params, SEED, 0, 0, csize_small(), 0, 1, 2).unwrap();
+    let mg = MapgenValleys::new(&params, SEED, 0, 0, csize_small(), 0, 1, 2).unwrap();
 
     // Deterministic across calls and never panics.
     let a = mg.get_spawn_level_at_point(luanti_map::mapgen_valleys::V2s16::new(3, 7));

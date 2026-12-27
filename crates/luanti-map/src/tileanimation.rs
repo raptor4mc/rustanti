@@ -182,7 +182,7 @@ impl TileAnimationParams {
             V2f::from(ret) / V2f::from(texture_size)
         } else if self.type_ == TileAnimationType::Sheet2D {
             let frame_size = self.get_frame_size(texture_size);
-            let (frames_w, frames_h, _) = self.sheet_2d.unwrap_or((0, 0, 0.0));
+            let (frames_w, _frames_h, _) = self.sheet_2d.unwrap_or((0, 0, 0.0));
             let q = frame / frames_w as i32;
             let r = frame % frames_w as i32;
             let ret = V2u32::new(

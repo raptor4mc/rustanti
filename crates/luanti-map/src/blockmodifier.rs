@@ -233,7 +233,9 @@ impl AbmHandler {
                 if slot.is_none() {
                     *slot = Some(Vec::new());
                 }
-                slot.as_mut().unwrap().push(aabm.clone());
+                if let Some(v) = slot.as_mut() {
+                    v.push(aabm.clone());
+                }
             }
         }
         handler
@@ -356,7 +358,7 @@ impl AbmHandler {
                         p0.y + blockpos.y * MAP_BLOCKSIZE,
                         p0.z + blockpos.z * MAP_BLOCKSIZE,
                     );
-                    for aabm in self.m_aabms[ci].as_ref().unwrap().clone() {
+                    for aabm in self.m_aabms[ci].as_deref().into_iter().flatten() {
                         if p.y < aabm.min_y || p.y > aabm.max_y {
                             continue;
                         }
@@ -767,6 +769,12 @@ impl LbmManager {
     /// given block. "Queued" LBM stamping: blocks carry their deactivation
     /// timestamp; the LBMs introduced after it are drained here when the
     /// block is activated again.
+    /// True once `load_introduction_times` has switched the manager into
+    /// query mode.
+    pub fn is_query_mode(&self) -> bool {
+        self.m_query_mode
+    }
+
     pub fn apply_lbms(
         &mut self,
         env: &mut ServerEnvironment,

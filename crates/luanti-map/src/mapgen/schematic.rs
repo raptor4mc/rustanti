@@ -154,7 +154,7 @@ impl Schematic {
         let sy: i32 = self.size.y as i32;
         let mut sz: i32 = self.size.z as i32;
 
-        let mut i_start: i32;
+        let i_start: i32;
         let i_step_x: i32;
         let i_step_z: i32;
         match rot {
@@ -181,7 +181,7 @@ impl Schematic {
                 i_step_z = zstride;
             }
         }
-        let mut i_start = i_start;
+        let i_start = i_start;
 
         let mut y_map = p.y;
         for _y in 0..sy {

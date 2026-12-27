@@ -11,7 +11,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2017 nerzhul, Loic Blot <loic.blot@unix-experience.fr>
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use luanti_util::settings::Settings;
@@ -27,7 +26,7 @@ fn v3f_to_v3(v: luanti_util::vector::V3f) -> V3f {
 fn v3_to_v3f(v: V3f) -> luanti_util::vector::V3f {
     luanti_util::vector::V3f::new(v.x, v.y, v.z)
 }
-use crate::inventory::{Inventory, InventoryList, ItemStack};
+use crate::inventory::{InventoryList, ItemStack};
 use crate::metadata::IMetadata;
 use crate::remoteplayer::{PlayerSao, RemotePlayer, PLAYER_FILE_ALTERNATE_TRIES, PLAYER_MAX_HP_DEFAULT};
 use crate::serialization::SerializationError;

@@ -39,7 +39,10 @@ use crate::voxel::{VoxelArea, VoxelManipulator, VOXELFLAG_NO_DATA};
 pub type ModifiedBlocks = BTreeSet<V3s16>;
 
 // The block size helpers used all over this module.
-const BS: i16 = crate::mapblock::BS as i16;
+// Upstream `BS` in map code is the map block size (16), NOT the client
+// network block size constant in mapblock.rs — block-position arithmetic
+// here must match getNodeBlockPos/MAP_BLOCKSIZE.
+const BS: i16 = crate::mapblock::MAP_BLOCKSIZE as i16;
 const MB: i16 = crate::mapblock::MAP_BLOCKSIZE as i16;
 
 type Gd = Rc<RefCell<dyn GameDef>>;
@@ -281,7 +284,10 @@ impl LightQueue {
         }
         let light = self.max_light;
         let data = self.lights[light as usize].pop();
-        Some((light, data.expect("queue entry must exist")))
+        match data {
+            Some(d) => Some((light, d)),
+            None => panic!("queue entry must exist"),
+        }
     }
 
     fn push(&mut self, light: u8, rel_pos: V3s16, block_pos: V3s16, source_dir: Direction) {
@@ -1286,7 +1292,9 @@ pub fn repair_block_light(
     is_sunlight_above_block(map, blockpos, &gd, &mut lights);
     // Reset the block.
     {
-        let block = map.get_block_no_create_no_ex(blockpos).unwrap();
+        let Some(block) = map.get_block_no_create_no_ex(blockpos) else {
+            return;
+        };
         fill_with_sunlight(block, &gd, &mut lights);
     }
     // Copy sunlight data
@@ -1457,10 +1465,11 @@ impl VoxelLineIterator {
 
 /// `floatToInt` (upstream `util/numeric.h`); same convention as
 /// `serverenvironment::float_to_int`.
+/// `floatToInt` (upstream `util/numeric.h:378`): `(p + (p > 0 ? +d/2 : -d/2))/d`
+/// truncated toward zero — NOT plain floor (differs for negative inputs).
 fn float_to_int(p: V3f, d: f32) -> V3s16 {
-    V3s16::new(
-        (p.x / d).floor() as i16,
-        (p.y / d).floor() as i16,
-        (p.z / d).floor() as i16,
-    )
+    let conv = |v: f32| -> i16 {
+        ((v + if v > 0.0 { d / 2.0 } else { -d / 2.0 }) / d) as i16
+    };
+    V3s16::new(conv(p.x), conv(p.y), conv(p.z))
 }

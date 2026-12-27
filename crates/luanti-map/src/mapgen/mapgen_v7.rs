@@ -428,7 +428,7 @@ impl MapgenV7 {
         // If rivers are enabled, first check if in a river
         if self.base.spflags & MGV7_RIDGES != 0 {
             let width = 0.2f32;
-            let np = self.noise_ridge_uwater.as_ref().unwrap().np;
+            let np = self.noise_ridge_uwater.as_ref().unwrap_or_else(|| panic!("unexpected None in mapgen state")).np;
             let uwatern =
                 noise_fractal_2d(&np, px as f32, pz as f32, self.base.seed) * 2.0;
             if uwatern.abs() <= width {
@@ -517,10 +517,10 @@ impl MapgenV7 {
 
     /// Upstream MapgenV7::getMountainTerrainAtPoint.
     pub fn get_mountain_terrain_at_point(&self, x: i16, y: i16, z: i16) -> bool {
-        let np = &self.noise_mount_height.as_ref().unwrap().np;
+        let np = &self.noise_mount_height.as_ref().unwrap_or_else(|| panic!("unexpected None in mapgen state")).np;
         let mnt_h_n = noise_fractal_2d(np, x as f32, z as f32, self.base.seed).max(1.0);
         let density_gradient = -((y - self.mount_zero_level) as f32 / mnt_h_n);
-        let np = &self.noise_mountain.as_ref().unwrap().np;
+        let np = &self.noise_mountain.as_ref().unwrap_or_else(|| panic!("unexpected None in mapgen state")).np;
         let mnt_n = noise_fractal_3d(np, x as f32, y as f32, z as f32, self.base.seed);
 
         mnt_n + density_gradient >= 0.0
@@ -528,9 +528,9 @@ impl MapgenV7 {
 
     /// Upstream MapgenV7::getMountainTerrainFromMap.
     pub fn get_mountain_terrain_from_map(&self, idx_xyz: usize, idx_xz: usize, y: i16) -> bool {
-        let mounthn = self.noise_mount_height.as_ref().unwrap().result[idx_xz].max(1.0);
+        let mounthn = self.noise_mount_height.as_ref().unwrap_or_else(|| panic!("unexpected None in mapgen state")).result[idx_xz].max(1.0);
         let density_gradient = -((y - self.mount_zero_level) as f32 / mounthn);
-        let mountn = self.noise_mountain.as_ref().unwrap().result[idx_xyz];
+        let mountn = self.noise_mountain.as_ref().unwrap_or_else(|| panic!("unexpected None in mapgen state")).result[idx_xyz];
 
         mountn + density_gradient >= 0.0
     }
@@ -539,7 +539,7 @@ impl MapgenV7 {
     pub fn get_river_channel_from_map(&self, idx_xyz: usize, idx_xz: usize, y: i16) -> bool {
         // Maximum width of river channel. Creates the vertical canyon walls
         let width = 0.2f32;
-        let absuwatern = self.noise_ridge_uwater.as_ref().unwrap().result[idx_xz].abs() * 2.0;
+        let absuwatern = self.noise_ridge_uwater.as_ref().unwrap_or_else(|| panic!("unexpected None in mapgen state")).result[idx_xz].abs() * 2.0;
         if absuwatern > width {
             return false;
         }
@@ -547,14 +547,14 @@ impl MapgenV7 {
         let altitude = (y - self.base.water_level) as f32;
         let height_mod = (altitude + 17.0) / 2.5;
         let width_mod = width - absuwatern;
-        let nridge = self.noise_ridge.as_ref().unwrap().result[idx_xyz] * altitude.max(0.0) / 7.0;
+        let nridge = self.noise_ridge.as_ref().unwrap_or_else(|| panic!("unexpected None in mapgen state")).result[idx_xyz] * altitude.max(0.0) / 7.0;
 
         nridge + width_mod * height_mod >= 0.6
     }
 
     /// Upstream MapgenV7::getFloatlandTerrainFromMap.
     pub fn get_floatland_terrain_from_map(&self, idx_xyz: usize, float_offset: f32) -> bool {
-        self.noise_floatland.as_ref().unwrap().result[idx_xyz] + self.floatland_density - float_offset
+        self.noise_floatland.as_ref().unwrap_or_else(|| panic!("unexpected None in mapgen state")).result[idx_xyz] + self.floatland_density - float_offset
             >= 0.0
     }
 
@@ -583,11 +583,11 @@ impl MapgenV7 {
         if self.base.spflags & MGV7_MOUNTAINS != 0 {
             self.noise_mount_height
                 .as_mut()
-                .unwrap()
+                .unwrap_or_else(|| panic!("unexpected None in mapgen state"))
                 .noise_map_2d_mut(node_min.x as f32, node_min.z as f32, None);
             self.noise_mountain
                 .as_mut()
-                .unwrap()
+                .unwrap_or_else(|| panic!("unexpected None in mapgen state"))
                 .noise_map_3d_mut(node_min.x as f32, (node_min.y - 1) as f32, node_min.z as f32, None);
         }
 
@@ -608,7 +608,7 @@ impl MapgenV7 {
             // Calculate noise for floatland generation
             self.noise_floatland
                 .as_mut()
-                .unwrap()
+                .unwrap_or_else(|| panic!("unexpected None in mapgen state"))
                 .noise_map_3d_mut(node_min.x as f32, (node_min.y - 1) as f32, node_min.z as f32, None);
 
             // Cache floatland noise offset values, for floatland tapering
@@ -640,11 +640,11 @@ impl MapgenV7 {
         if gen_rivers {
             self.noise_ridge
                 .as_mut()
-                .unwrap()
+                .unwrap_or_else(|| panic!("unexpected None in mapgen state"))
                 .noise_map_3d_mut(node_min.x as f32, (node_min.y - 1) as f32, node_min.z as f32, None);
             self.noise_ridge_uwater
                 .as_mut()
-                .unwrap()
+                .unwrap_or_else(|| panic!("unexpected None in mapgen state"))
                 .noise_map_2d_mut(node_min.x as f32, node_min.z as f32, None);
         }
 
@@ -862,9 +862,10 @@ impl MapgenV7 {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
     use crate::irr_math::V3s16;
-    use crate::mapgen::biomegen::{Biome, BiomeGen, BiomeManager};
+    use crate::mapgen::biomegen::{BiomeGen, BiomeManager};
     use crate::mapgen::mg_biome::{BiomeGenOriginal, BiomeParamsOriginal};
     use crate::mapgen::make_test_nodedef;
 

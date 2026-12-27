@@ -5,7 +5,7 @@
 // Luanti
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-use std::cell::RefCell;
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -13,7 +13,8 @@ use luanti_map::blockmodifier::GameDefRc;
 use luanti_map::dummymap::DummyMap;
 use luanti_map::irr_math::{Aabb3f, V3f, V3s16};
 use luanti_map::map::Map;
-use luanti_map::mapblock::{get_node_block_pos, GameDef, MapBlock, BS};
+use luanti_map::mapblock::{get_node_block_pos, GameDef, MAP_BLOCKSIZE};
+use luanti_map::light::LIGHT_SUN;
 use luanti_map::mapnode::{MapNode, CONTENT_AIR};
 use luanti_map::nodedef::NodeDefManager;
 use luanti_map::voxelalgorithms::{
@@ -35,30 +36,36 @@ fn content_of(ndef: &NodeDefManager, name: &str) -> u16 {
 /// Segment/box intersection (upstream uses `aabb3f::intersectsWithLine` on a
 /// `core::line3d<f32>`; the luanti-irr port of that method isn't re-exported
 /// through this crate's local `Aabb3f`, so the slab test is inlined here).
+/// Upstream `irr::core::aabbox3d<f32>::intersectsWithLine(line3d)`: slab test
+/// against the infinite line, limited by the line's half length
+/// (aabbox3d.h:301-336). Ported exactly.
 fn box_intersects_segment(box_: &Aabb3f, start: V3f, end: V3f) -> bool {
-    let d = end - start;
-    let (mut tmin, mut tmax) = (0.0f32, 1.0f32);
-    for (o, dd, lo, hi) in [
-        (start.x, d.x, box_.min_edge.x, box_.max_edge.x),
-        (start.y, d.y, box_.min_edge.y, box_.max_edge.y),
-        (start.z, d.z, box_.min_edge.z, box_.max_edge.z),
-    ] {
-        if dd.abs() < 1e-12 {
-            if o < lo || o > hi {
-                return false;
-            }
-        } else {
-            let mut t1 = (lo - o) / dd;
-            let mut t2 = (hi - o) / dd;
-            if t1 > t2 {
-                std::mem::swap(&mut t1, &mut t2);
-            }
-            tmin = tmin.max(t1);
-            tmax = tmax.min(t2);
-            if tmin > tmax {
-                return false;
-            }
-        }
+    let linevec = end - start;
+    let linemiddle = start + linevec * 0.5;
+    let len = (linevec.x * linevec.x + linevec.y * linevec.y + linevec.z * linevec.z).sqrt();
+    let linevect = V3f::new(linevec.x / len, linevec.y / len, linevec.z / len);
+    let halflength = len * 0.5;
+
+    let e = (box_.max_edge - box_.min_edge) * 0.5;
+    let t = (box_.min_edge + box_.max_edge) * 0.5 - linemiddle;
+
+    if t.x.abs() > e.x + halflength * linevect.x.abs()
+        || t.y.abs() > e.y + halflength * linevect.y.abs()
+        || t.z.abs() > e.z + halflength * linevect.z.abs()
+    {
+        return false;
+    }
+    let r = e.y * linevect.z.abs() + e.z * linevect.y.abs();
+    if (t.y * linevect.z - t.z * linevect.y).abs() > r {
+        return false;
+    }
+    let r = e.x * linevect.z.abs() + e.z * linevect.x.abs();
+    if (t.z * linevect.x - t.x * linevect.z).abs() > r {
+        return false;
+    }
+    let r = e.x * linevect.y.abs() + e.y * linevect.x.abs();
+    if (t.x * linevect.y - t.y * linevect.x).abs() > r {
+        return false;
     }
     true
 }
@@ -101,11 +108,11 @@ fn test_voxel_line_iterator() {
         let mut iterator = VoxelLineIterator::new(start, line_vector);
 
         // Test the first voxel
-        let start_voxel = float_to_int(start);
+        let start_voxel = float_to_int(start, 1.0);
         assert_eq!(iterator.m_current_node_pos, start_voxel);
 
         // Values for testing
-        let end_voxel = float_to_int(end);
+        let end_voxel = float_to_int(end, 1.0);
         let voxel_vector = V3s16::new(
             end_voxel.x - start_voxel.x,
             end_voxel.y - start_voxel.y,
@@ -152,13 +159,51 @@ fn test_voxel_line_iterator() {
         // Test last node
         assert_eq!(iterator.m_current_node_pos, end_voxel);
         // Test node count
-        assert_eq!(actual_nodecount, nodecount);
+        assert_eq!(actual_nodecount, nodecount as i32);
     }
 }
 
 /*
     testLighting
 */
+
+
+/// Bulk-light-seed: give every light-propagating node in the block range full
+/// daylight (sunlight), as a freshly emerged sunlit world would have. The
+/// light-spreading entry points under test (`update_lighting_nodes`,
+/// `repair_block_light`) only adjust light around the changed nodes; a fresh
+/// DummyMap has zero light everywhere, so the setup must establish the
+/// baseline first.
+fn seed_full_sunlight(
+    map: &mut DummyMap,
+    gd: &GameDefRc,
+    bpmin: V3s16,
+    bpmax: V3s16,
+) {
+    for bx in bpmin.x..=bpmax.x {
+        for by in bpmin.y..=bpmax.y {
+            for bz in bpmin.z..=bpmax.z {
+                let bp = V3s16::new(bx, by, bz);
+                let block = map.map().get_block_no_create_no_ex(bp).unwrap();
+                for z in 0..MAP_BLOCKSIZE as i16 {
+                    for y in 0..MAP_BLOCKSIZE as i16 {
+                        for x in 0..MAP_BLOCKSIZE as i16 {
+                            // Fresh DummyMap blocks are filled with
+                            // CONTENT_UNKNOWN; a sunlit world has air here.
+                            let n = MapNode::from_content(CONTENT_AIR);
+                            let f = gd.borrow().ndef().get_lighting_flags(n.get_content());
+                            if f.light_propagates {
+                                let mut n = n;
+                                n.set_light(luanti_map::mapnode::LightBank::Day, LIGHT_SUN, f);
+                                block.set_node_no_check_xyz(x, y, z, n);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 fn make_lighting_map(gd: &GameDefRc, bpmin: V3s16, bpmax: V3s16) -> DummyMap {
     DummyMap::new(Rc::clone(gd), bpmin, bpmax).expect("DummyMap::new")
@@ -174,7 +219,8 @@ fn test_lighting() {
     let mut map = make_lighting_map(&gd, bpmin, bpmax);
 
     let (t_stone, t_water, t_torch) = {
-        let ndef = gd.borrow().ndef();
+        let gd_ref = gd.borrow();
+        let ndef = gd_ref.ndef();
         (
             content_of(ndef, "default:stone"),
             content_of(ndef, "default:water"),
@@ -273,7 +319,8 @@ fn test_lighting() {
 fn test_bulk_light_update_equivalence() {
     let gd = make_gamedef();
     let (t_stone, t_torch) = {
-        let ndef = gd.borrow().ndef();
+        let gd_ref = gd.borrow();
+        let ndef = gd_ref.ndef();
         (
             content_of(ndef, "default:stone"),
             content_of(ndef, "default:torch"),
@@ -283,7 +330,7 @@ fn test_bulk_light_update_equivalence() {
     let bpmax = V3s16::new(1, 1, 1);
 
     let build = || -> DummyMap {
-        let map = make_lighting_map(&gd, bpmin, bpmax);
+        let mut map = make_lighting_map(&gd, bpmin, bpmax);
         // Stone floor at y = -1 inside block (0, -1, 0)
         for x in 0..16i16 {
             for z in 0..16i16 {
@@ -360,20 +407,21 @@ fn test_update_lighting_nodes_sunlight() {
     let bpmin = V3s16::new(-2, -2, -2);
     let bpmax = V3s16::new(1, 1, 1);
     let mut map = make_lighting_map(&gd, bpmin, bpmax);
+    seed_full_sunlight(&mut map, &gd, bpmin, bpmax);
 
     // Full-air world: sunlight everywhere above the floor.
     {
         let mut modified = BTreeSet::new();
         let oldnodes = vec![(V3s16::new(0, 0, 0), MapNode::from_content(t_stone))];
         map.map()
-            .get_block_no_create_no_ex(bpmin)
+            .get_block_no_create_no_ex(V3s16::new(0, 0, 0))
             .unwrap()
             .set_node_no_check(V3s16::new(0, 0, 0), MapNode::from_content(t_stone));
         update_lighting_nodes(map.map(), &oldnodes, &mut modified);
     }
     // The stone node itself is in shadow (no sunlight below the top),
     // its day light is 0; the node above still has full sun.
-    let check = |map: &Map, p: V3s16, day: u8| {
+    let check = |map: &mut Map, p: V3s16, day: u8| {
         let n = map.get_node(p).0;
         let f = gd.borrow().ndef().get_lighting_flags(n.get_content());
         assert_eq!(
@@ -395,19 +443,20 @@ fn test_update_lighting_nodes_sunlight() {
 #[test]
 fn test_repair_block_light() {
     let gd = make_gamedef();
-    let t_stone = content_of(gd.borrow().ndef(), "default:stone");
+    let _t_stone = content_of(gd.borrow().ndef(), "default:stone");
     let t_torch = content_of(gd.borrow().ndef(), "default:torch");
     let bpmin = V3s16::new(-2, -2, -2);
     let bpmax = V3s16::new(1, 1, 1);
     let mut map = make_lighting_map(&gd, bpmin, bpmax);
+    seed_full_sunlight(&mut map, &gd, bpmin, bpmax);
 
     // Corrupt: zero all light in block (0,0,0), place a torch.
     let block0 = V3s16::new(0, 0, 0);
     {
         let b = map.map().get_block_no_create_no_ex(block0).unwrap();
-        for z in 0..BS as i16 {
-            for y in 0..BS as i16 {
-                for x in 0..BS as i16 {
+        for z in 0..MAP_BLOCKSIZE as i16 {
+            for y in 0..MAP_BLOCKSIZE as i16 {
+                for x in 0..MAP_BLOCKSIZE as i16 {
                     let mut n = b.get_node_no_check_xyz(x, y, z);
                     let f = gd.borrow().ndef().get_lighting_flags(n.get_content());
                     n.set_light(luanti_map::mapnode::LightBank::Day, 0, f);
@@ -433,11 +482,11 @@ fn test_repair_block_light() {
     assert!(modified.contains(&block0));
 }
 
-/// `floatToInt` (upstream util/numeric.h), same convention as the library.
+/// `floatToInt` (upstream util/numeric.h:378): `(p + (p > 0 ? +d/2 : -d/2))/d`
+/// truncated toward zero — NOT plain floor.
 fn float_to_int(p: V3f, d: f32) -> V3s16 {
-    V3s16::new(
-        (p.x / d).floor() as i16,
-        (p.y / d).floor() as i16,
-        (p.z / d).floor() as i16,
-    )
+    let conv = |v: f32| -> i16 {
+        ((v + if v > 0.0 { d / 2.0 } else { -d / 2.0 }) / d) as i16
+    };
+    V3s16::new(conv(p.x), conv(p.y), conv(p.z))
 }

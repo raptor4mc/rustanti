@@ -6,7 +6,6 @@
 
 use luanti_map::inventory::Inventory;
 use luanti_map::mapblock::GameDef;
-use luanti_map::mapnode::ContentT;
 use luanti_map::metadata::InventoryHandle;
 use luanti_map::nodedef::{ContentFeatures, NodeDefManager};
 

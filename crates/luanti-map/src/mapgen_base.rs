@@ -26,7 +26,7 @@ pub type V2s16 = V2<i16>;
 use crate::light::LIGHT_SUN;
 pub use crate::mapblock::get_node_block_pos;
 use crate::mapblock::MAX_MAP_GENERATION_LIMIT;
-use crate::mapnode::{CONTENT_AIR, CONTENT_IGNORE};
+use crate::mapnode::CONTENT_IGNORE;
 use crate::nodedef::NodeDefManager;
 use crate::voxel::{VoxelArea, VoxelManipulator, VOXELFLAG_NO_DATA};
 

@@ -289,7 +289,7 @@ fn test_nodedef_contentfeatures_roundtrip() {
 fn test_nodebox_roundtrip() {
     let mut nb = NodeBox::new();
     nb.type_ = NodeBoxType::Connected;
-    let (expected_top, expected_sides) = {
+    let (expected_top, _expected_sides) = {
         let c = nb.get_connected();
         c.connect_top
             .push(luanti_map::irr_math::Aabb3f::from_coords(0.0, 0.0, 0.0, 1.0, 1.0, 1.0));

@@ -11,7 +11,7 @@ use rusqlite::Connection;
 
 use crate::irr_math::V3f;
 use crate::inventory::ItemStack;
-use crate::remoteplayer::{PlayerSao, RemotePlayer};
+use crate::remoteplayer::RemotePlayer;
 use crate::metadata::IMetadata;
 use crate::serialization::SerializationError;
 use crate::wire::Writer;
