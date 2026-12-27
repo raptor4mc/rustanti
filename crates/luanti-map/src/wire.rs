@@ -86,7 +86,7 @@ impl Writer {
 	}
 
 	/// writeARGB8: SColor packed ARGB value as u32 LE.
-	pub fn argb8(&mut self, color: crate::compat::SColor) {
+	pub fn argb8(&mut self, color: luanti_irr::SColor) {
 		self.u32(color.color);
 	}
 }
@@ -162,8 +162,8 @@ impl<'a> Reader<'a> {
 		Ok(self.take(len)?.to_vec())
 	}
 
-	pub fn argb8(&mut self) -> Result<crate::compat::SColor> {
-		Ok(crate::compat::SColor::from_u32(self.u32()?))
+	pub fn argb8(&mut self) -> Result<luanti_irr::SColor> {
+		Ok(luanti_irr::SColor::from_u32(self.u32()?))
 	}
 }
 
@@ -266,7 +266,7 @@ fn unescape_json_string(raw: &[u8]) -> Result<String> {
 				}
 				let mut v = [0u8; 4];
 				for slot in v.iter_mut() {
-					*slot = crate::compat::hex_digit_decode(raw[i])
+					*slot = luanti_util::hex::hex_digit_decode(raw[i] as char)
 						.ok_or_else(|| SerializationError("invalid hex digit".into()))?;
 					i += 1;
 				}

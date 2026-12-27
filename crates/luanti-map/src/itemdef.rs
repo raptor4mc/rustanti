@@ -7,11 +7,150 @@
 
 use std::collections::HashMap;
 
-use crate::compat::{
-	itemgroup_get, Pointabilities, SColor, SoundSpec, TileAnimationParams, V3f,
-};
+use crate::itemgroup::{itemgroup_get, ItemGroupList};
+use crate::pointabilities::Pointabilities;
+use crate::sound_spec::SoundSpec;
+use crate::tileanimation::{TileAnimationParams, TileAnimationType};
 use crate::tool::ToolCapabilities;
 use crate::wire::{err, Reader, Result, SerializationError, Writer};
+use luanti_irr::SColor;
+
+/// The item slice's `v3f` — the luanti-irr Irrlicht vector.
+pub type V3f = luanti_irr::Vector3d<f32>;
+
+// ---------------------------------------------------------------------------
+// Item-slice wire encoders (locked LE byte format)
+//
+// The item-slice wire format (wire.rs) uses little-endian primitives, while
+// the real map-core modules (sound_spec/tileanimation/pointabilities) encode
+// big-endian via serialization.rs. The byte formats are locked by the 1:1
+// ported upstream tests, so these types' wire encodings for the item slice
+// live here instead of calling the map-core modules' ser/de methods.
+// ---------------------------------------------------------------------------
+
+/// SoundSpec::serializeSimple (item-slice LE wire)
+fn sound_spec_serialize_simple(spec: &SoundSpec, os: &mut Writer, _protocol_version: u16) {
+	os.string16(&spec.name);
+	os.f32(spec.gain);
+	os.f32(spec.pitch);
+	os.f32(spec.fade);
+}
+
+/// SoundSpec::deSerializeSimple (item-slice LE wire)
+fn sound_spec_de_serialize_simple(
+	spec: &mut SoundSpec,
+	is: &mut Reader<'_>,
+	_protocol_version: u16,
+) -> Result<()> {
+	spec.name = is.string16()?;
+	spec.gain = is.f32()?;
+	spec.pitch = is.f32()?;
+	spec.fade = is.f32()?;
+	Ok(())
+}
+
+/// TileAnimationParams::serialize (item-slice LE wire)
+fn tile_animation_serialize(
+	tap: &TileAnimationParams,
+	os: &mut Writer,
+	protocol_ver: u16,
+) {
+	// The particle code overloads the length parameter so that negative
+	// numbers indicate an extra feature which old clients don't understand.
+	let need_abs = protocol_ver < 40;
+	os.u8(tap.type_ as u8);
+	match tap.type_ {
+		TileAnimationType::VerticalFrames => {
+			let (aspect_w, aspect_h, length) = tap.vertical_frames.unwrap_or((0, 0, 0.0));
+			os.u16(aspect_w);
+			os.u16(aspect_h);
+			os.f32(if need_abs { length.abs() } else { length });
+		}
+		TileAnimationType::Sheet2D => {
+			let (frames_w, frames_h, length) = tap.sheet_2d.unwrap_or((0, 0, 0.0));
+			os.u8(frames_w);
+			os.u8(frames_h);
+			os.f32(if need_abs { length.abs() } else { length });
+		}
+		TileAnimationType::None => {}
+	}
+}
+
+/// TileAnimationParams::deSerialize (item-slice LE wire)
+fn tile_animation_de_serialize(
+	tap: &mut TileAnimationParams,
+	is: &mut Reader<'_>,
+	_protocol_ver: u16,
+) -> Result<()> {
+	tap.type_ = match is.u8()? {
+		1 => TileAnimationType::VerticalFrames,
+		2 => TileAnimationType::Sheet2D,
+		// default: type = TAT_NONE
+		_ => TileAnimationType::None,
+	};
+	match tap.type_ {
+		TileAnimationType::VerticalFrames => {
+			let aspect_w = is.u16()?;
+			let aspect_h = is.u16()?;
+			let length = is.f32()?;
+			tap.vertical_frames = Some((aspect_w, aspect_h, length));
+		}
+		TileAnimationType::Sheet2D => {
+			let frames_w = is.u8()?;
+			let frames_h = is.u8()?;
+			let length = is.f32()?;
+			tap.sheet_2d = Some((frames_w, frames_h, length));
+		}
+		TileAnimationType::None => {}
+	}
+	Ok(())
+}
+
+/// Pointabilities::serialize (item-slice LE wire)
+fn pointabilities_serialize(p: &Pointabilities, os: &mut Writer) {
+	os.u8(0); // version
+	for map in [&p.nodes, &p.node_groups, &p.objects, &p.object_groups] {
+		os.u32(map.len() as u32);
+		// C++ iterates an unordered_map (unspecified order); sort for
+		// deterministic output.
+		let mut keys: Vec<&String> = map.keys().collect();
+		keys.sort();
+		for name in keys {
+			os.string16(name);
+			os.u8(map[name] as u8);
+		}
+	}
+}
+
+/// Pointabilities::deSerialize (item-slice LE wire)
+fn pointabilities_de_serialize(p: &mut Pointabilities, is: &mut Reader<'_>) -> Result<()> {
+	let version = is.u8()?;
+	if version != 0 {
+		return err("unsupported Pointabilities version");
+	}
+	for map in [&mut p.nodes, &mut p.node_groups, &mut p.objects, &mut p.object_groups] {
+		map.clear();
+		let size = is.u32()?;
+		for _ in 0..size {
+			let name = is.string16()?;
+			let t = pointability_type_from_byte(is.u8()?);
+			map.insert(name, t);
+		}
+	}
+	Ok(())
+}
+
+/// Pointabilities::deSerializePointabilityType (unknown values default to
+/// POINTABLE for backwards compatibility).
+fn pointability_type_from_byte(t: u8) -> crate::pointabilities::PointabilityType {
+	use crate::pointabilities::PointabilityType as T;
+	match t {
+		0 => T::PointableNot,
+		1 => T::Pointable,
+		2 => T::PointableBlocking,
+		_ => T::Pointable,
+	}
+}
 
 // ---------------------------------------------------------------------------
 // Base item definition
@@ -150,7 +289,7 @@ impl ItemImageDef {
 	}
 
 	pub fn reset(&mut self) {
-		self.animation.type_ = crate::compat::TileAnimationType::None;
+		self.animation.type_ = TileAnimationType::None;
 		self.name.clear();
 	}
 
@@ -163,7 +302,7 @@ impl ItemImageDef {
 			return;
 		}
 		os.string16(&self.name);
-		self.animation.serialize(os, protocol_version);
+		tile_animation_serialize(&self.animation, os, protocol_version);
 	}
 
 	pub fn de_serialize(&mut self, is: &mut Reader<'_>, protocol_version: u16) -> Result<()> {
@@ -171,7 +310,7 @@ impl ItemImageDef {
 		if protocol_version < 51 {
 			return Ok(());
 		}
-		self.animation.de_serialize(is, protocol_version)
+		tile_animation_de_serialize(&mut self.animation, is, protocol_version)
 	}
 }
 
@@ -208,7 +347,7 @@ pub struct ItemDefinition {
 
 	pub wear_bar_params: Option<crate::tool::WearBarParams>,
 
-	pub groups: crate::compat::ItemGroupList,
+	pub groups: ItemGroupList,
 	pub sound_place: SoundSpec,
 	pub sound_place_failed: SoundSpec,
 	pub sound_use: SoundSpec,
@@ -261,7 +400,7 @@ impl ItemDefinition {
 			pointabilities: None,
 			tool_capabilities: None,
 			wear_bar_params: None,
-			groups: crate::compat::ItemGroupList::new(),
+			groups: ItemGroupList::new(),
 			sound_place: SoundSpec::default(),
 			sound_place_failed: SoundSpec::default(),
 			sound_use: SoundSpec::default(),
@@ -309,8 +448,8 @@ impl ItemDefinition {
 		os.string16(&self.node_placement_prediction);
 
 		// Version from ContentFeatures::serialize to keep in sync
-		self.sound_place.serialize_simple(os, protocol_version);
-		self.sound_place_failed.serialize_simple(os, protocol_version);
+		sound_spec_serialize_simple(&self.sound_place, os, protocol_version);
+		sound_spec_serialize_simple(&self.sound_place_failed, os, protocol_version);
 
 		os.f32(self.range);
 		os.string16(&self.palette_image);
@@ -326,8 +465,8 @@ impl ItemDefinition {
 			os.u8(self.place_param2.unwrap_or(0));
 		}
 
-		self.sound_use.serialize_simple(os, protocol_version);
-		self.sound_use_air.serialize_simple(os, protocol_version);
+		sound_spec_serialize_simple(&self.sound_use, os, protocol_version);
+		sound_spec_serialize_simple(&self.sound_use_air, os, protocol_version);
 
 		os.u8(self.place_param2.is_some() as u8); // protocol_version >= 43
 		if let Some(p) = self.place_param2 {
@@ -339,7 +478,7 @@ impl ItemDefinition {
 
 		let mut pointabilities_buf = Writer::new();
 		if let Some(p) = &self.pointabilities {
-			p.serialize(&mut pointabilities_buf);
+			pointabilities_serialize(p, &mut pointabilities_buf);
 		}
 		os.string16_bytes(pointabilities_buf.as_slice());
 
@@ -400,8 +539,8 @@ impl ItemDefinition {
 
 		self.node_placement_prediction = is.string16()?;
 
-		self.sound_place.de_serialize_simple(is, protocol_version)?;
-		self.sound_place_failed.de_serialize_simple(is, protocol_version)?;
+		sound_spec_de_serialize_simple(&mut self.sound_place, is, protocol_version)?;
+		sound_spec_de_serialize_simple(&mut self.sound_place_failed, is, protocol_version)?;
 
 		self.range = is.f32()?;
 		self.palette_image = is.string16()?;
@@ -437,8 +576,8 @@ impl ItemDefinition {
 			}
 			// >= 5.7.0-dev
 
-			self.sound_use.de_serialize_simple(is, protocol_version)?;
-			self.sound_use_air.de_serialize_simple(is, protocol_version)?;
+			sound_spec_de_serialize_simple(&mut self.sound_use, is, protocol_version)?;
+			sound_spec_de_serialize_simple(&mut self.sound_use_air, is, protocol_version)?;
 
 			if !is.can_read() {
 				break 'fields;
@@ -462,7 +601,7 @@ impl ItemDefinition {
 			if !pointabilities_s.is_empty() {
 				let mut tmp = Reader::new(pointabilities_s.as_bytes());
 				let mut p = Pointabilities::default();
-				p.de_serialize(&mut tmp)?;
+				pointabilities_de_serialize(&mut p, &mut tmp)?;
 				self.pointabilities = Some(p);
 			}
 

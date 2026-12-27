@@ -6,17 +6,22 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
-pub mod compat;
 pub mod content_mapnode;
+pub mod content_nodemeta;
 pub mod craftdef;
+pub mod database;
 pub mod directiontables;
+pub mod dummymap;
 pub mod inventory;
 pub mod irr_math;
 pub mod itemdef;
 pub mod itemgroup;
 pub mod itemstackmetadata;
 pub mod light;
+pub mod map;
+pub mod mapblock;
 pub mod mapnode;
+pub mod mapsector;
 pub mod metadata;
 pub mod nameidmapping;
 pub mod nodedef;

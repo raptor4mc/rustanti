@@ -4,11 +4,14 @@
 //! Ported as explicit reader/writer over byte buffers instead of iostreams;
 //! all wire formats are bit-exact (big endian).
 //!
-//! NOTE: crates/luanti-util (util/serialize.h port) is being built
-//! concurrently; this is a local shim with the same behavior so this crate
-//! builds standalone.
+//! All big-endian primitive encoding/decoding is delegated to
+//! crates/luanti-util (`util/serialize.h` port) via `luanti_util::serialize`;
+//! this module only provides the crate's cursor/stream stand-ins
+//! (`Reader`/`Writer`) and the upstream exception mapping.
 
-use crate::irr_math::{SColor, V2u32, V3f};
+use crate::irr_math::{V2u32, V3f};
+use luanti_irr::SColor;
+use luanti_util::serialize as be;
 use std::io;
 
 /// Errors mirroring upstream exceptions.
@@ -68,63 +71,55 @@ impl<'a> Reader<'a> {
         Ok(s)
     }
     pub fn read_u8(&mut self) -> Result<u8, SerializationError> {
-        Ok(self.take(1)?[0])
+        Ok(be::read_u8(self.take(1)?))
     }
     pub fn read_u16(&mut self) -> Result<u16, SerializationError> {
-        let b = self.take(2)?;
-        Ok(u16::from_be_bytes([b[0], b[1]]))
+        Ok(be::read_u16(self.take(2)?))
     }
     pub fn read_u32(&mut self) -> Result<u32, SerializationError> {
-        let b = self.take(4)?;
-        Ok(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+        Ok(be::read_u32(self.take(4)?))
     }
     pub fn read_s16(&mut self) -> Result<i16, SerializationError> {
-        Ok(self.read_u16()? as i16)
+        Ok(be::read_s16(self.take(2)?))
     }
     pub fn read_s32(&mut self) -> Result<i32, SerializationError> {
-        Ok(self.read_u32()? as i32)
+        Ok(be::read_s32(self.take(4)?))
     }
     pub fn read_f32(&mut self) -> Result<f32, SerializationError> {
-        Ok(f32::from_bits(self.read_u32()?))
+        Ok(be::read_f32(self.take(4)?))
     }
     /// `readF1000`
     pub fn read_f1000(&mut self) -> Result<f32, SerializationError> {
-        Ok(self.read_s32()? as f32 / 1000.0)
+        Ok(be::read_f1000(self.take(4)?))
     }
     /// `readV3F1000`
     pub fn read_v3f1000(&mut self) -> Result<V3f, SerializationError> {
-        let x = self.read_f1000()?;
-        let y = self.read_f1000()?;
-        let z = self.read_f1000()?;
-        Ok(V3f::new(x, y, z))
+        let v = be::read_v3f1000(self.take(12)?);
+        Ok(V3f::new(v.x, v.y, v.z))
     }
     /// `readV3F32`
     pub fn read_v3f32(&mut self) -> Result<V3f, SerializationError> {
-        let x = self.read_f32()?;
-        let y = self.read_f32()?;
-        let z = self.read_f32()?;
-        Ok(V3f::new(x, y, z))
+        let v = be::read_v3f32(self.take(12)?);
+        Ok(V3f::new(v.x, v.y, v.z))
     }
     /// `readV2U32`
     pub fn read_v2u32(&mut self) -> Result<V2u32, SerializationError> {
-        let x = self.read_u32()?;
-        let y = self.read_u32()?;
-        Ok(V2u32::new(x, y))
+        let b = self.take(8)?;
+        Ok(V2u32::new(be::read_u32(&b[..4]), be::read_u32(&b[4..])))
     }
     /// `readARGB8`
     pub fn read_argb8(&mut self) -> Result<SColor, SerializationError> {
-        let argb = self.read_u32()?;
-        Ok(SColor::from_argb(argb))
+        Ok(SColor::from_u32(be::read_argb8(self.take(4)?)))
     }
     /// `deSerializeString16`
     pub fn read_string16(&mut self) -> Result<String, SerializationError> {
-        let len = self.read_u16()? as usize;
+        let len = be::read_u16(self.take(2)?) as usize;
         let b = self.take(len)?;
         Ok(String::from_utf8_lossy(b).into_owned())
     }
     /// `deSerializeString32`
     pub fn read_string32(&mut self) -> Result<String, SerializationError> {
-        let len = self.read_u32()? as usize;
+        let len = be::read_u32(self.take(4)?) as usize;
         let b = self.take(len)?;
         Ok(String::from_utf8_lossy(b).into_owned())
     }
@@ -147,36 +142,48 @@ impl Writer {
         self.buf.push(v);
     }
     pub fn write_u16(&mut self, v: u16) {
-        self.buf.extend_from_slice(&v.to_be_bytes());
+        let mut b = [0u8; 2];
+        be::write_u16(&mut b, v);
+        self.buf.extend_from_slice(&b);
     }
     pub fn write_u32(&mut self, v: u32) {
-        self.buf.extend_from_slice(&v.to_be_bytes());
+        let mut b = [0u8; 4];
+        be::write_u32(&mut b, v);
+        self.buf.extend_from_slice(&b);
     }
     pub fn write_s16(&mut self, v: i16) {
-        self.write_u16(v as u16);
+        let mut b = [0u8; 2];
+        be::write_s16(&mut b, v);
+        self.buf.extend_from_slice(&b);
     }
     pub fn write_s32(&mut self, v: i32) {
-        self.write_u32(v as u32);
+        let mut b = [0u8; 4];
+        be::write_s32(&mut b, v);
+        self.buf.extend_from_slice(&b);
     }
     pub fn write_f32(&mut self, v: f32) {
-        self.write_u32(v.to_bits());
+        let mut b = [0u8; 4];
+        be::write_f32(&mut b, v);
+        self.buf.extend_from_slice(&b);
     }
     /// `writeF1000`
     pub fn write_f1000(&mut self, v: f32) {
-        self.write_s32((v * 1000.0) as i32);
+        let mut b = [0u8; 4];
+        be::write_f1000(&mut b, v);
+        self.buf.extend_from_slice(&b);
     }
     /// `writeV3F1000` — with `clampToF1000` applied (upstream clamp to
     /// [-2147483.648, +2147483.647] then scaled).
     pub fn write_v3f1000(&mut self, v: V3f) {
-        self.write_f1000(v.x);
-        self.write_f1000(v.y);
-        self.write_f1000(v.z);
+        for c in [v.x, v.y, v.z] {
+            self.write_f1000(c);
+        }
     }
     /// `writeV3F32`
     pub fn write_v3f32(&mut self, v: V3f) {
-        self.write_f32(v.x);
-        self.write_f32(v.y);
-        self.write_f32(v.z);
+        for c in [v.x, v.y, v.z] {
+            self.write_f32(c);
+        }
     }
     /// `writeV2U32`
     pub fn write_v2u32(&mut self, v: V2u32) {
@@ -185,7 +192,7 @@ impl Writer {
     }
     /// `writeARGB8`
     pub fn write_argb8(&mut self, c: SColor) {
-        self.write_u32(c.0);
+        self.write_u32(c.color);
     }
     /// `serializeString16`
     pub fn write_string16(&mut self, s: &str) {
@@ -220,9 +227,7 @@ pub fn ser_ver_supported_write(v: i32) -> bool {
 /// `clampToF1000` (upstream: util/serialize.h / numeric.h) — clamp position
 /// values so that scaling by 1000 does not overflow s32.
 pub fn clamp_to_f1000(v: f32) -> f32 {
-    const F1000_MIN: f32 = i32::MIN as f32 / 1000.0;
-    const F1000_MAX: f32 = i32::MAX as f32 / 1000.0;
-    v.clamp(F1000_MIN, F1000_MAX)
+    luanti_util::serialize::clamp_to_f1000(v)
 }
 
 /// Convenience: build a `Reader` over a slice and run a closure.
@@ -236,3 +241,169 @@ pub fn with_reader<T>(
 
 /// Unused io import guard (kept for parity with upstream stream APIs).
 pub type IoResult<T> = io::Result<T>;
+
+/*
+ * Compression (upstream: src/serialization.cpp `compress` / `decompress`,
+ * `compressZlib` / `decompressZlib`, `compressZstd` / `decompressZstd` and the
+ * legacy RLE scheme used by versions < 11).
+ */
+
+/// `compressZlib` — zlib format, mem level 8 (upstream quirk: window bits
+/// default with memLevel 8, not the usual 9-byte-window optimization).
+pub fn compress_zlib(data: &[u8], level: i32) -> Result<Vec<u8>, SerializationError> {
+    use flate2::{Compress, Compression, FlushCompress, Status};
+
+    let mut compressor = Compress::new(Compression::new(level.clamp(0, 9) as u32), true);
+    let mut out = Vec::new();
+    let mut buf = [0u8; 16 * 1024];
+    loop {
+        let before_in = compressor.total_in();
+        let before_out = compressor.total_out();
+        let status = compressor
+            .compress(&data[before_in as usize..], &mut buf, FlushCompress::Finish)
+            .map_err(|e| SerializationError::Serialization(format!("compressZlib: {e}")))?;
+        out.extend_from_slice(&buf[..(compressor.total_out() - before_out) as usize]);
+        if let Status::StreamEnd = status {
+            break;
+        }
+        // No progress possible (e.g. truncated stream): fail instead of spinning.
+        if compressor.total_in() == before_in && compressor.total_out() == before_out {
+            return Err(SerializationError::Serialization(
+                "compressZlib: stream did not finish".into(),
+            ));
+        }
+    }
+    Ok(out)
+}
+
+/// `decompressZlib` — returns the decompressed data and the number of input
+/// bytes consumed (upstream ungets whatever inflate did not take).
+pub fn decompress_zlib(data: &[u8]) -> Result<(Vec<u8>, usize), SerializationError> {
+    use flate2::{Decompress, FlushDecompress, Status};
+
+    let mut decompressor = Decompress::new(true);
+    let mut out = Vec::new();
+    loop {
+        out.reserve(16 * 1024);
+        let before_in = decompressor.total_in();
+        let before_out = out.len();
+        let status = decompressor
+            .decompress_vec(
+                &data[before_in.min(data.len() as u64) as usize..],
+                &mut out,
+                FlushDecompress::None,
+            )
+            .map_err(|e| SerializationError::Serialization(format!("decompressZlib: {e}")))?;
+        if out.len() > MAX_DECOMPRESS {
+            return Err(SerializationError::Serialization(
+                "decompressZlib: too much output".into(),
+            ));
+        }
+        if let Status::StreamEnd = status {
+            break;
+        }
+        // No progress possible and the stream has not ended: truncated input.
+        if decompressor.total_in() == before_in && out.len() == before_out {
+            return Err(SerializationError::Serialization(
+                "decompressZlib: stream ended halfway".into(),
+            ));
+        }
+    }
+    if std::env::var("DBG_DECOMP").is_ok() {
+        eprintln!("DBG decompress_zlib in={} out={} datalen={}", decompressor.total_in(), out.len(), data.len());
+    }
+    Ok((out, decompressor.total_in() as usize))
+}
+
+/// `compressZstd` — upstream maps zlib levels [0, 9] onto zstd [1, 10].
+pub fn compress_zstd(data: &[u8], level: i32) -> Result<Vec<u8>, SerializationError> {
+    let level = (level + 1).clamp(1, 22) as i32;
+    zstd::encode_all(std::io::Cursor::new(data), level)
+        .map_err(|e| SerializationError::Serialization(format!("compressZstd: {e}")))
+}
+
+/// `decompressZstd`
+pub fn decompress_zstd(data: &[u8]) -> Result<Vec<u8>, SerializationError> {
+    zstd::decode_all(std::io::Cursor::new(data))
+        .map_err(|e| SerializationError::Serialization(format!("decompressZstd: {e}")))
+}
+
+/// Upstream has no hard limit; this mirrors the practical cap on block sizes.
+const MAX_DECOMPRESS: usize = 64 * 1024 * 1024;
+
+/// `compress` (upstream: serialization.cpp) — dispatch by map format version.
+/// `level` follows the upstream zlib convention (-1 = default).
+pub fn compress(data: &[u8], version: u8, level: i32) -> Result<Vec<u8>, SerializationError> {
+    if version >= 29 {
+        return compress_zstd(data, level);
+    }
+    if version >= 11 {
+        let level = if level < 0 { 6 } else { level };
+        return compress_zlib(data, level);
+    }
+    if data.is_empty() {
+        return Ok(Vec::new());
+    }
+    // Write length (u32)
+    let mut out = Vec::new();
+    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    // 8-bit pairs of (more_count, byte)
+    let mut more_count: u8 = 0;
+    let mut current_byte: u8 = data[0];
+    for &b in &data[1..] {
+        if b != current_byte || more_count == 255 {
+            out.push(more_count);
+            out.push(current_byte);
+            more_count = 0;
+            current_byte = b;
+        } else {
+            more_count += 1;
+        }
+    }
+    out.push(more_count);
+    out.push(current_byte);
+    Ok(out)
+}
+
+/// `decompress` (upstream: serialization.cpp) — returns decompressed data and
+/// the number of input bytes consumed.
+pub fn decompress(data: &[u8], version: u8) -> Result<(Vec<u8>, usize), SerializationError> {
+    if version >= 29 {
+        let out = decompress_zstd(data)?;
+        let _ = MAX_DECOMPRESS;
+        return Ok((out, data.len()));
+    }
+    if version >= 11 {
+        return decompress_zlib(data);
+    }
+    // Read length (u32)
+    if data.len() < 4 {
+        return Err(SerializationError::Serialization(
+            "decompress: stream ended halfway".into(),
+        ));
+    }
+    let len = u32::from_be_bytes([data[0], data[1], data[2], data[3]]) as usize;
+    let mut out = Vec::new();
+    let mut count: usize = 0;
+    let mut i = 4;
+    while count < len {
+        if i + 2 > data.len() {
+            return Err(SerializationError::Serialization(
+                "decompress: stream ended halfway".into(),
+            ));
+        }
+        let more_count = data[i];
+        let byte = data[i + 1];
+        i += 2;
+        for _ in 0..more_count as u16 + 1 {
+            out.push(byte);
+        }
+        count += more_count as usize + 1;
+        if count > len {
+            return Err(SerializationError::Serialization(
+                "decompress: stream ended halfway".into(),
+            ));
+        }
+    }
+    Ok((out, i))
+}

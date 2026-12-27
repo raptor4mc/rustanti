@@ -1,10 +1,9 @@
-//! Vendor of the Irrlicht math subset needed by the map-core slice
-//! (upstream: luanti-master/irr/include/vector3d.h, aabbox3d.h + irr_v3d.h,
-//! and luanti-master/src/irrlichttypes_bloated.h color type).
+//! Map-core Irrlicht math types (upstream: luanti-master/irr/include
+//! vector3d.h, aabbox3d.h + irr_v3d.h).
 //!
-//! NOTE: crates/luanti-irr is being built concurrently and its final API is
-//! not yet available; these are local shims mirroring upstream exactly so the
-//! crate builds. Once luanti-irr lands, these can be re-pointed.
+//! `SColor` is re-exported from crates/luanti-irr. The V3/V2/Aabb3f types
+//! below remain local — see the NOTE below for the documented luanti-irr /
+//! luanti-util API gaps that block re-pointing them.
 
 use std::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
@@ -118,13 +117,12 @@ impl V3f {
         let degrees = degrees * DEGTORAD64;
         let cs = degrees.cos();
         let sn = degrees.sin();
-        let mut x = self.x - center.x;
+        let x = self.x - center.x;
         let y = self.y - center.y;
         let new_x = rounding_cast(x as f64 * cs - y as f64 * sn);
         let new_y = rounding_cast(x as f64 * sn + y as f64 * cs);
         self.x = new_x + center.x;
         self.y = new_y + center.y;
-        let _ = x;
     }
     pub fn rotate_yz_by(&mut self, degrees: f64, center: V3f) {
         let degrees = degrees * DEGTORAD64;
@@ -255,42 +253,20 @@ impl Aabb3f {
     }
 }
 
-/// `video::SColor` shim (upstream: irr/include/SColor.h).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct SColor(pub u32);
+/// `video::SColor` — re-exported from crates/luanti-irr (upstream: irr/include/SColor.h).
+/// The local shim that used to live here was removed in favor of the shared port.
+pub use luanti_irr::SColor;
 
-impl SColor {
-    pub const fn new(a: u32, r: u32, g: u32, b: u32) -> Self {
-        SColor(((a & 0xff) << 24) | ((r & 0xff) << 16) | ((g & 0xff) << 8) | (b & 0xff))
-    }
-    pub const fn from_argb(argb: u32) -> Self {
-        SColor(argb)
-    }
-    pub fn get_red(&self) -> u8 {
-        ((self.0 >> 16) & 0xff) as u8
-    }
-    pub fn get_green(&self) -> u8 {
-        ((self.0 >> 8) & 0xff) as u8
-    }
-    pub fn get_blue(&self) -> u8 {
-        (self.0 & 0xff) as u8
-    }
-    pub fn get_alpha(&self) -> u8 {
-        ((self.0 >> 24) & 0xff) as u8
-    }
-    pub fn set_red(&mut self, v: u8) {
-        self.0 = (self.0 & 0xff00ffff) | ((v as u32) << 16);
-    }
-    pub fn set_green(&mut self, v: u8) {
-        self.0 = (self.0 & 0xffff00ff) | ((v as u32) << 8);
-    }
-    pub fn set_blue(&mut self, v: u8) {
-        self.0 = (self.0 & 0xffffff00) | (v as u32);
-    }
-    pub fn set_alpha(&mut self, v: u8) {
-        self.0 = (self.0 & 0x00ffffff) | ((v as u32) << 24);
-    }
-}
+// NOTE: the V3<T> / V2<T> / Aabb3f / DUMMY_BOX types below are NOT yet
+// re-pointed to luanti-irr/luanti-util, for two documented API gaps:
+//   1. luanti-irr's Vector3d/Vector2d implement no std::ops operators
+//      (only `add`/`sub`/`mul_scalar` methods), no `Ord`, and no
+//      wrapping_add — while every map-core module uses `+`, `-`, `+=`,
+//      `*`, hashing and ordering on V3s16/V3s32.
+//   2. luanti-util's Vector2/Vector3 lack Eq/Hash/Ord, and luanti-util's
+//      `Aabb3f` lacks `from_point`/`from_coords`/`add_internal_box`/`repair`.
+// Call sites must stay byte-exact, so re-pointing requires either extending
+// luanti-irr/luanti-util or a mechanical rewrite of every call site.
 
 impl Div<V2f> for V2f {
     type Output = V2f;

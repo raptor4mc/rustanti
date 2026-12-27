@@ -4,6 +4,8 @@
 //! against the ported code, not 1:1 ports of upstream tests (upstream has
 //! none for these in this snapshot).
 //!
+// Tests may unwrap/expect; the workspace lint deny applies to lib code only.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 //! SPDX-License-Identifier: LGPL-2.1-or-later
 
 use luanti_map::irr_math::{V3f, V3s16};

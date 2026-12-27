@@ -4,8 +4,7 @@
 //
 //! Rust port of src/inventory.{h,cpp}.
 
-use crate::compat::V3f;
-use crate::itemdef::{ItemDefManager, ItemDefManagerLike, ItemImageDef, ItemType};
+use crate::itemdef::{ItemDefManager, ItemDefManagerLike, ItemImageDef, ItemType, V3f};
 use crate::itemstackmetadata::ItemStackMetadata;
 use crate::wire::{
 	err, stoi, strtol, Result, SerializationError, TextCursor, Writer,
@@ -1415,7 +1414,7 @@ impl Inventory {
 // ---------------------------------------------------------------------------
 
 mod v3f_parse {
-	use crate::compat::V3f;
+	use crate::itemdef::V3f;
 
 	pub fn str_to_v3f(s: &str) -> Option<V3f> {
 		let s = s.trim();

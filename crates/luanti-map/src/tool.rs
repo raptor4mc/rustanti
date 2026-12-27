@@ -7,9 +7,9 @@
 
 use std::collections::BTreeMap;
 
-use crate::compat::{
-	itemgroup_get, rangelim, SColor, ItemGroupList,
-};
+use crate::itemgroup::{itemgroup_get, ItemGroupList};
+use luanti_irr::SColor;
+use luanti_util::numeric::rangelim;
 use crate::inventory::ItemStack;
 use crate::itemdef::ItemDefManager;
 use crate::wire::{err, Reader, Result, Writer};
@@ -352,8 +352,8 @@ impl WearBarParams {
 		for item in &self.color_stops {
 			// ftos: C++ float-to-string via %g-like formatting
 			color_stops.insert(
-				crate::compat::format_f32_cpp(item.0),
-				crate::compat::encode_hex_color_string(item.1).into(),
+				crate::craftdef::format_f32_cpp(item.0),
+				luanti_util::string::encode_hex_color_string(item.1.color).into(),
 			);
 		}
 		let mut root = serde_json::Map::new();
@@ -383,7 +383,9 @@ impl WearBarParams {
 				return None;
 			}
 			if let Some(s) = value.as_str() {
-				if let Some(color) = crate::compat::parse_color_string(s, 255) {
+				// compat shim was hex-only (upstream WearBarParams JSON uses
+				// parseColorString on hex strings; named colors rejected here).
+				if let Some(color) = parse_hex_color_string(s, 255) {
 					if !color_stops.iter().any(|(k, _)| *k == stop) {
 						color_stops.push((stop, color));
 					}
@@ -422,9 +424,34 @@ impl WearBarParams {
 
 		match self.blend {
 			BlendMode::Constant => lower_color,
-			BlendMode::Linear => upper_color.get_interpolated(lower_color, progress),
+			// Locked behavior: the compat shim interpolated with truncation
+			// (`self*(1-d) + other*d`, `as u8`), which luanti-irr's
+			// get_interpolated (round32, other/self order) does not reproduce.
+			BlendMode::Linear => s_color_get_interpolated_trunc(upper_color, lower_color, progress),
 		}
 	}
+}
+
+/// compat-shim `SColor::get_interpolated`: each channel becomes
+/// `self * (1-d) + other * d`, truncated to integers (kept for locked
+/// WearBarParams behavior; luanti-irr's version rounds via round32).
+fn s_color_get_interpolated_trunc(self_color: SColor, other: SColor, d: f32) -> SColor {
+	let inv = 1.0f32 - d;
+	let a = (self_color.get_alpha() as f32) * inv + (other.get_alpha() as f32) * d;
+	let r = (self_color.get_red() as f32) * inv + (other.get_red() as f32) * d;
+	let g = (self_color.get_green() as f32) * inv + (other.get_green() as f32) * d;
+	let b = (self_color.get_blue() as f32) * inv + (other.get_blue() as f32) * d;
+	SColor::argb(a as u32, r as u32, g as u32, b as u32)
+}
+
+/// compat-shim `parse_color_string`: hex-only (`#RRGGBBAA` / `#RRGGBB` and
+/// the short `#RGBA` / `#RGB` forms), delegating to luanti-util.
+pub(crate) fn parse_hex_color_string(value: &str, default_alpha: u8) -> Option<SColor> {
+	if !value.starts_with('#') {
+		return None;
+	}
+	luanti_util::string::parse_color_string(value, default_alpha)
+		.map(SColor::from_u32)
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -556,7 +583,7 @@ pub fn get_hit_params(
 		result_wear *= punch_interval_multiplier;
 	}
 	// Keep damage in sane bounds for simplicity
-	damage = crate::compat::rangelim_i32(damage, -65535, 65535);
+	damage = rangelim(damage, -65535, 65535);
 
 	let wear_i = result_wear as u32;
 	HitParams::new(damage, wear_i)

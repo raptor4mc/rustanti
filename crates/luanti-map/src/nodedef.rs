@@ -331,7 +331,7 @@ impl Default for TileDef {
             tileable_horizontal: true,
             tileable_vertical: true,
             has_color: false,
-            color: SColor(0xFFFFFFFF),
+            color: SColor::from_u32(0xFFFFFFFF),
             align_style: AlignStyle::Node,
             scale: 0,
             animation: TileAnimationParams::default(),
@@ -396,9 +396,9 @@ impl TileDef {
         }
         os.write_u16(flags);
         if self.has_color {
-            os.write_u8(self.color.get_red());
-            os.write_u8(self.color.get_green());
-            os.write_u8(self.color.get_blue());
+            os.write_u8(self.color.get_red() as u8);
+            os.write_u8(self.color.get_green() as u8);
+            os.write_u8(self.color.get_blue() as u8);
         }
         if has_scale {
             os.write_u8(self.scale);
@@ -430,9 +430,9 @@ impl TileDef {
         let has_scale = flags & TILE_FLAG_HAS_SCALE != 0;
         let has_align_style = flags & TILE_FLAG_HAS_ALIGN_STYLE != 0;
         if self.has_color {
-            self.color.set_red(is.read_u8()?);
-            self.color.set_green(is.read_u8()?);
-            self.color.set_blue(is.read_u8()?);
+            self.color.set_red((is.read_u8()?) as u32);
+            self.color.set_green((is.read_u8()?) as u32);
+            self.color.set_blue((is.read_u8()?) as u32);
         }
         self.scale = if has_scale { is.read_u8()? } else { 0 };
         if has_align_style {
@@ -710,13 +710,13 @@ impl Default for ContentFeatures {
             tiledef_overlay: Default::default(),
             tiledef_special: Default::default(),
             alpha: AlphaMode::Opaque,
-            color: SColor(0),
+            color: SColor::from_u32(0),
             palette_name: String::new(),
             waving: 0,
             connect_sides: 0,
             connects_to: Vec::new(),
             connects_to_ids: Vec::new(),
-            post_effect_color: SColor(0),
+            post_effect_color: SColor::from_u32(0),
             post_effect_color_shaded: false,
             leveled: 0,
             leveled_max: 0,
@@ -792,7 +792,7 @@ impl ContentFeatures {
             *j = TileDef::default();
         }
         self.alpha = AlphaMode::Opaque;
-        self.post_effect_color = SColor::new(0, 0, 0, 0);
+        self.post_effect_color = SColor::argb(0, 0, 0, 0);
         self.param_type = ContentParamType::None;
         self.param_type_2 = ContentParamType2::None;
         self.is_ground_content = false;
@@ -830,7 +830,7 @@ impl ContentFeatures {
         self.connects_to.clear();
         self.connects_to_ids.clear();
         self.connect_sides = 0;
-        self.color = SColor(0xFFFFFFFF);
+        self.color = SColor::from_u32(0xFFFFFFFF);
         self.palette_name.clear();
         self.node_dig_prediction = "air".to_string();
         self.move_resistance = 0;
@@ -948,9 +948,9 @@ impl ContentFeatures {
             td.serialize(os, protocol_version);
         }
         os.write_u8(self.get_alpha_for_legacy());
-        os.write_u8(self.color.get_red());
-        os.write_u8(self.color.get_green());
-        os.write_u8(self.color.get_blue());
+        os.write_u8(self.color.get_red() as u8);
+        os.write_u8(self.color.get_green() as u8);
+        os.write_u8(self.color.get_blue() as u8);
         os.write_string16(&self.palette_name);
         os.write_u8(self.waving);
         os.write_u8(self.connect_sides);
@@ -1077,9 +1077,9 @@ impl ContentFeatures {
         }
         let legacy_alpha = is.read_u8()?;
         self.set_alpha_from_legacy(legacy_alpha);
-        self.color.set_red(is.read_u8()?);
-        self.color.set_green(is.read_u8()?);
-        self.color.set_blue(is.read_u8()?);
+        self.color.set_red((is.read_u8()?) as u32);
+        self.color.set_green((is.read_u8()?) as u32);
+        self.color.set_blue((is.read_u8()?) as u32);
         self.palette_name = is.read_string16()?;
         self.waving = is.read_u8()?;
         self.connect_sides = is.read_u8()?;

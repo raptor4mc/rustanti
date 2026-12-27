@@ -166,6 +166,65 @@ pub trait InventoryHandle {
     fn serialize(&self, os: &mut Writer);
     /// `Inventory::deSerialize(is)`
     fn de_serialize(&mut self, is: &mut Reader<'_>) -> Result<(), SerializationError>;
+    /// List-level access for callers that host a concrete `Inventory`
+    /// (legacy metadata conversion, tests). Returns None by default.
+    fn inventory_mut(&mut self) -> Option<&mut crate::inventory::Inventory> {
+        let _ = self;
+        None
+    }
+}
+
+/// `impl InventoryHandle for Inventory` — the concrete port of upstream's
+/// owned `Inventory` inside `NodeMetadata`.
+impl InventoryHandle for crate::inventory::Inventory {
+    fn clear(&mut self) {
+        crate::inventory::Inventory::clear(self);
+    }
+
+    fn is_empty(&self) -> bool {
+        self.get_lists().is_empty()
+    }
+
+    fn serialize(&self, os: &mut Writer) {
+        // Inventory serializes via the textual wire writer; embed its output.
+        let mut w = crate::wire::Writer::new();
+        self.serialize(&mut w, false);
+        os.buf.extend_from_slice(w.as_slice());
+    }
+
+    fn de_serialize(&mut self, is: &mut Reader<'_>) -> Result<(), SerializationError> {
+        // Upstream reads text lines until "EndInventory"; consume exactly
+        // that part of the binary stream, then unread the rest.
+        let start = is.pos();
+        let rest = is.take(is.remaining())?;
+        let mut used = rest.len();
+        for term in [b"EndInventory\n".as_slice(), b"end\n".as_slice()] {
+            if let Some(idx) = find_subslice(rest, term) {
+                used = idx + term.len();
+                break;
+            }
+        }
+        let text = String::from_utf8_lossy(&rest[..used]).into_owned();
+        let mut cur = crate::wire::TextCursor::new(text.as_bytes());
+        let r = self
+            .de_serialize(&mut cur, None)
+            .map_err(|e| SerializationError::Serialization(format!("{e}")));
+        is.set_pos(start + used);
+        r
+    }
+
+    fn inventory_mut(&mut self) -> Option<&mut crate::inventory::Inventory> {
+        Some(self)
+    }
+}
+
+fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || haystack.len() < needle.len() {
+        return None;
+    }
+    haystack
+        .windows(needle.len())
+        .position(|w| w == needle)
 }
 
 /// NodeMetadata stores arbitrary amounts of data for special blocks.

@@ -7,14 +7,14 @@
 //! Tests for the tool.cpp math port (calculateResultWear, getDigParams,
 //! getHitParams, getToolRange, WearBarParams::getWearBarColor).
 
-use luanti_map::compat::SColor;
+use luanti_irr::SColor;
 use luanti_map::inventory::ItemStack;
 use luanti_map::itemdef::{ItemDefManager, ItemDefinition, ItemType};
 use luanti_map::tool::{
 	calculate_result_wear, get_dig_params, get_hit_params, get_hit_params_full, get_tool_range,
 	DigParams, ToolCapabilities, ToolGroupCap, WearBarParams, BlendMode,
 };
-use luanti_map::compat::{itemgroup_get, ItemGroupList};
+use luanti_map::itemgroup::{itemgroup_get, ItemGroupList};
 
 fn groups(pairs: &[(&str, i32)]) -> ItemGroupList {
 	pairs.iter().map(|(k, v)| (k.to_string(), *v)).collect()
@@ -121,28 +121,28 @@ fn test_get_tool_range() {
 fn test_wear_bar_color() {
 	let mut wbp = WearBarParams::new(
 		vec![
-			(0.0, SColor::new(255, 255, 0, 0)),
-			(1.0, SColor::new(255, 0, 0, 255)),
+			(0.0, SColor::argb(255, 255, 0, 0)),
+			(1.0, SColor::argb(255, 0, 0, 255)),
 		],
 		BlendMode::Linear,
 	);
 	// Quirk: 0.0 falls in the upper_bound bucket and interpolates with
 	// progress 0, so the *upper* stop color is returned (upstream behavior).
-	assert_eq!(wbp.get_wear_bar_color(0.0), SColor::new(255, 0, 0, 255));
-	assert_eq!(wbp.get_wear_bar_color(1.0), SColor::new(255, 0, 0, 255));
-	assert_eq!(wbp.get_wear_bar_color(-1.0), SColor::new(255, 255, 0, 0));
+	assert_eq!(wbp.get_wear_bar_color(0.0), SColor::argb(255, 0, 0, 255));
+	assert_eq!(wbp.get_wear_bar_color(1.0), SColor::argb(255, 0, 0, 255));
+	assert_eq!(wbp.get_wear_bar_color(-1.0), SColor::argb(255, 255, 0, 0));
 	// halfway -> interpolated red/green+blue
 	let mid = wbp.get_wear_bar_color(0.5);
-	assert_eq!(mid.red(), 127);
-	assert_eq!(mid.green(), 0); // both stops have green = 0
-	assert_eq!(mid.blue(), 127);
+	assert_eq!(mid.get_red(), 127);
+	assert_eq!(mid.get_green(), 0); // both stops have green = 0
+	assert_eq!(mid.get_blue(), 127);
 	// constant blend
 	let mut wbp = WearBarParams::new(
-		vec![(0.0, SColor::new(255, 255, 0, 0)), (1.0, SColor::new(255, 0, 0, 255))],
+		vec![(0.0, SColor::argb(255, 255, 0, 0)), (1.0, SColor::argb(255, 0, 0, 255))],
 		BlendMode::Constant,
 	);
-	assert_eq!(wbp.get_wear_bar_color(0.5), SColor::new(255, 255, 0, 0));
-	assert_eq!(wbp.get_wear_bar_color(-0.5), SColor::new(255, 255, 0, 0));
+	assert_eq!(wbp.get_wear_bar_color(0.5), SColor::argb(255, 255, 0, 0));
+	assert_eq!(wbp.get_wear_bar_color(-0.5), SColor::argb(255, 255, 0, 0));
 }
 
 #[test]

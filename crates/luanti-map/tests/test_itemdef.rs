@@ -10,7 +10,9 @@
 //! Byte-exact tests for ItemDefinition wire v6 serialization, including the
 //! pv<=43 place_param2 quirk and the pv<51 ItemImageDef animation quirk.
 
-use luanti_map::compat::{SColor, TileAnimationParams, TileAnimationType, V3f};
+use luanti_irr::SColor;
+use luanti_map::itemdef::V3f;
+use luanti_map::tileanimation::{TileAnimationParams, TileAnimationType};
 use luanti_map::itemdef::{ItemDefManagerLike, ItemImageDef, ItemDefinition, TouchInteractionMode};
 use luanti_map::tool::{BlendMode, ToolCapabilities, WearBarParams};
 use luanti_map::wire::{Reader, Writer};
@@ -98,9 +100,7 @@ fn test_itemdef_wire_v6_full_pv51_roundtrip() {
 		name: "w.png".to_string(),
 		animation: TileAnimationParams {
 			type_: TileAnimationType::Sheet2D,
-			frames_w: 2,
-			frames_h: 2,
-			length: 0.5,
+			sheet_2d: Some((2, 2, 0.5)),
 			..Default::default()
 		},
 	};
@@ -124,10 +124,14 @@ fn test_itemdef_wire_v6_full_pv51_roundtrip() {
 	def.groups.insert("sword".to_string(), 1);
 
 	def.node_placement_prediction = String::new();
-	def.sound_place = luanti_map::compat::SoundSpec::new("default_place_node", 0.5);
+	def.sound_place = luanti_map::sound_spec::SoundSpec {
+        name: "default_place_node".to_string(),
+        gain: 0.5,
+        ..Default::default()
+    };
 	def.range = 4.5;
 	def.palette_image = String::new();
-	def.color = SColor::new(0xff, 0xff, 0xff, 0xff);
+	def.color = SColor::argb(0xff, 0xff, 0xff, 0xff);
 	def.place_param2 = Some(7);
 	def.wallmounted_rotate_vertical = true;
 	def.touch_interaction = luanti_map::itemdef::TouchInteraction {
@@ -137,7 +141,7 @@ fn test_itemdef_wire_v6_full_pv51_roundtrip() {
 	};
 
 	let mut wbp = WearBarParams::new(
-		vec![(0.0, SColor::new(255, 0, 0, 0)), (1.0, SColor::new(255, 0, 255, 0))],
+		vec![(0.0, SColor::argb(255, 0, 0, 0)), (1.0, SColor::argb(255, 0, 255, 0))],
 		BlendMode::Linear,
 	);
 	let _ = &mut wbp;
@@ -194,9 +198,7 @@ fn test_itemdef_wire_v6_image_animation_pv51_quirk() {
 		name: "tex.png".to_string(),
 		animation: TileAnimationParams {
 			type_: TileAnimationType::VerticalFrames,
-			aspect_w: 1,
-			aspect_h: 2,
-			length: 3.0,
+			vertical_frames: Some((1, 2, 3.0)),
 			..Default::default()
 		},
 	};
@@ -229,9 +231,10 @@ fn test_itemdef_wire_v6_image_animation_pv51_quirk() {
 	back.de_serialize(&mut is, 51).expect("deSerialize failed");
 	assert_eq!(back.inventory_image.name, "tex.png");
 	assert_eq!(back.inventory_image.animation.type_, TileAnimationType::VerticalFrames);
-	assert_eq!(back.inventory_image.animation.aspect_w, 1);
-	assert_eq!(back.inventory_image.animation.aspect_h, 2);
-	assert_eq!(back.inventory_image.animation.length, 3.0);
+	assert_eq!(
+		back.inventory_image.animation.vertical_frames,
+		Some((1, 2, 3.0))
+	);
 
 	// exact animation bytes after the name string16
 	let anim = [
@@ -311,7 +314,7 @@ fn test_toolcapabilities_wire_v5() {
 #[test]
 fn test_wear_bar_params_wire() {
 	let wbp = WearBarParams::new(
-		vec![(0.0, SColor::new(255, 255, 0, 0)), (0.5, SColor::new(255, 0, 255, 0))],
+		vec![(0.0, SColor::argb(255, 255, 0, 0)), (0.5, SColor::argb(255, 0, 255, 0))],
 		BlendMode::Linear,
 	);
 

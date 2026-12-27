@@ -6,6 +6,11 @@ license.workspace = true
 
 [dependencies]
 serde_json = "1"
+luanti-irr = { path = "../luanti-irr" }
+luanti-util = { path = "../luanti-util" }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+zstd = "0.14"
+rusqlite = { version = "0.32", features = ["bundled"] }
 
 [lints]
 workspace = true

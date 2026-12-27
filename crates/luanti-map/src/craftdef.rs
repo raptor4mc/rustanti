@@ -9,9 +9,49 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use crate::compat::{itemgroup_get, murmur_hash_64_ua, format_f32_cpp};
+use crate::itemgroup::itemgroup_get;
 use crate::inventory::ItemStack;
 use crate::itemdef::{ItemDefManager, ItemDefManagerLike, ItemType};
+use luanti_util::numeric::murmur_hash_64_ua;
+
+// ---------------------------------------------------------------------------
+// C++ ostream << f32 default formatting (6 significant digits, trailing
+// zeros removed): used only in dump() strings.
+//
+// NOTE: luanti-util has no public equivalent — its `ftos` uses 9 significant
+// digits and its `%g` helper (`format_g`) is private. Moved here verbatim
+// from the deleted compat.rs (documented luanti-util API gap).
+// ---------------------------------------------------------------------------
+
+pub(crate) fn format_f32_cpp(v: f32) -> String {
+	if !v.is_finite() {
+		return if v.is_nan() {
+			"nan".into()
+		} else if v > 0.0 {
+			"inf".into()
+		} else {
+			"-inf".into()
+		};
+	}
+	// Choose precision so that round-tripping through 6 significant digits
+	// gives the same value, matching %g with precision 6.
+	for prec in 1..=6 {
+		let s = format!("{:.*}", prec - 1, v);
+		if s.parse::<f32>() == Ok(v) {
+			return format_cpp_trim(s);
+		}
+	}
+	format_cpp_trim(format!("{}", v))
+}
+
+fn format_cpp_trim(s: String) -> String {
+	// %g drops trailing zeros; Rust's {:.p} keeps them.
+	if s.contains('.') {
+		let t = s.trim_end_matches('0').trim_end_matches('.');
+		return t.to_string();
+	}
+	s
+}
 
 // ---------------------------------------------------------------------------
 // Crafting methods
