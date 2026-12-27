@@ -302,13 +302,22 @@ fn read_aabb3f(lua: &Lua, value: &Value, scale: f32) -> ScriptResult<Aabb3f> {
 	))
 }
 
+/// Upstream `read_aabb3f_vector`: accepts a single box (6 numbers) or a list
+/// of boxes.
 fn read_aabb3f_vector(lua: &Lua, value: &Value, scale: f32) -> ScriptResult<Vec<Aabb3f>> {
 	let Value::Table(t) = value else {
-		return Err(ScriptError::new("bad aabb3f vector argument (table expected)"));
+		return Ok(Vec::new());
 	};
+	let items: Vec<Value> = t.sequence_values::<Value>().collect::<Result<_, _>>()?;
+	// Check if it's a single box or a list of boxes
+	let possibly_single_box = items.len() == 6
+		&& items.iter().all(|v| matches!(v, Value::Integer(_) | Value::Number(_)));
+	if possibly_single_box {
+		return Ok(vec![read_aabb3f(lua, value, scale)?]);
+	}
 	let mut out = Vec::new();
-	for item in t.sequence_values::<Value>() {
-		out.push(read_aabb3f(lua, &item?, scale)?);
+	for item in items {
+		out.push(read_aabb3f(lua, &item, scale)?);
 	}
 	Ok(out)
 }
@@ -818,8 +827,12 @@ pub fn read_item_definition(
 	def.range = float_field_or(table, "range", def.range as f64)? as f32;
 
 	// Client shall immediately place this node when player places the item.
-	def.node_placement_prediction =
-		string_field(table, "node_placement_prediction")?.unwrap_or_default();
+	// Server will update the precise end result a moment later.
+	// "" = no prediction. Only overwrite when the field is present
+	// (upstream getstringfield keeps the sentinel otherwise).
+	if let Some(prediction) = string_field(table, "node_placement_prediction")? {
+		def.node_placement_prediction = prediction;
+	}
 
 	if let Some(v) = int_field(table, "place_param2")? {
 		def.place_param2 = Some(rangelim(v, 0, u8::MAX as i64) as u8);
@@ -1231,8 +1244,12 @@ pub fn read_craft_replacements(lua: &Lua, value: &Value) -> ScriptResult<Option<
 		let Value::Table(pair_table) = v else {
 			return Ok(None);
 		};
-		let replace_from = lua.convert::<String>(pair_table.get::<Value>(1)?)?;
-		let replace_to = lua.convert::<String>(pair_table.get::<Value>(2)?)?;
+		let Some(replace_from) = pair_table.get::<Option<String>>(1)? else {
+			return Ok(None);
+		};
+		let Some(replace_to) = pair_table.get::<Option<String>>(2)? else {
+			return Ok(None);
+		};
 		replacements.pairs.push((replace_from, replace_to));
 	}
 	Ok(Some(replacements))
