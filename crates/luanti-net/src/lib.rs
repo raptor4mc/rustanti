@@ -19,8 +19,10 @@
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
 pub mod auth;
+pub mod chat;
 pub mod clientpackets;
 pub mod connection;
+pub mod modchannels;
 pub mod mtp;
 pub mod serverhandler;
 pub mod serverpackets;
