@@ -33,6 +33,12 @@ databases, ShutdownState) into one launchable binary.
 ## Documented upstream omissions (recorded at runtime via
 `Server::unported` / warnings)
 
+Real-game smoke note: the shipped `devtest` game boots through
+`util_commands` and `modchannels` (`core.is_singleplayer` returns false
+and mod-channel joins are recording no-ops); the `unittests` game mod
+still needs more engine surface (mapgen script API etc.) and stops mod
+loading there — same scoreboard as `luanti-script`'s stub list.
+
 - **Outgoing wire formats**: `TOCLIENT_ITEM_DEF`, `TOCLIENT_NODE_DEF`,
   `TOCLIENT_ANNOUNCE_MEDIA`, `TOCLIENT_MOVE`, `TOCLIENT_TIME_OF_DAY`,
   `TOCLIENT_CSM_RESTRICTION_FLAGS`, `TOCLIENT_ADD_NODE`,

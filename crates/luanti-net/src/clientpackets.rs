@@ -701,10 +701,12 @@ fn handle_hello<E: ClientPacketSink>(sink: &mut E, pkt: &NetworkPacket) -> Packe
     }
     let hello = ToClientHello::deserialize(&pkt.old_forge_packet())?;
 
-    // ser_ver_supported_read(serialization_ver)
-    if hello.serialization_ver < SER_FMT_VER_LOWEST_READ
-        || hello.serialization_ver > SER_FMT_VER_HIGHEST_READ
-    {
+    // ser_ver_supported_read(serialization_ver). SER_FMT_VER_LOWEST_READ
+    // is the u8 minimum, so the upstream lower bound is trivially true
+    // and only the upper bound is checked (clippy
+    // absurd_extreme_comparisons).
+    let _ = SER_FMT_VER_LOWEST_READ;
+    if hello.serialization_ver > SER_FMT_VER_HIGHEST_READ {
         sink.warn(&format!(
             "Client: TOCLIENT_HELLO: Server sent unsupported serialization_ver={}",
             hello.serialization_ver

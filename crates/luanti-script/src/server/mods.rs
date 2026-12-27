@@ -783,7 +783,13 @@ pub fn load_mod_script(base: &ScriptApiBase, script_path: &str, mod_name: &str) 
 
 	let previous_mod = base.get_current_modname();
 	base.set_origin_direct(mod_name);
-	base.add_mod(mod_name, script_path);
+	// `core.get_modpath` must return the mod directory (upstream
+	// ScriptApiBase::loadMod stores the mod's path), not the init.lua path.
+	let mod_dir = std::path::Path::new(script_path)
+		.parent()
+		.map(|p| p.to_path_buf())
+		.unwrap_or_else(|| std::path::PathBuf::from(script_path));
+	base.add_mod(mod_name, mod_dir);
 
 	let lua = base.lua();
 	let result = run_chunk_with_traceback(lua, &source, script_path);

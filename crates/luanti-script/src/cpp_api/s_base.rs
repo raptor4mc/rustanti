@@ -413,6 +413,27 @@ impl ScriptApiBase {
 			Ok(t)
 		})?)?;
 
+		// -- is_singleplayer (s_base.cpp): the dedicated server is never
+		// singleplayer; devtest's util_commands reads it at load time.
+		core.set(
+			"is_singleplayer",
+			lua.create_function(|_, ()| Ok(false))?,
+		)?;
+
+		// -- mod channel join stub: mod channels are unported (see lib.rs
+		// omissions). Return a recording channel object so mods that join
+		// at load time boot; sends/leaves are no-ops.
+		core.set(
+			"mod_channel_join",
+			lua.create_function(|lua, _channel: String| -> mlua::Result<mlua::Table> {
+				let t = lua.create_table()?;
+				t.set("is_writeable", lua.create_function(|_, ()| Ok(false))?)?;
+				t.set("send_all", lua.create_function(|_, _msg: String| Ok(()))?)?;
+				t.set("leave", lua.create_function(|_, ()| Ok(()))?)?;
+				Ok(t)
+			})?,
+		)?;
+
 		// -- item / node / craft registration (real conversion) -------------
 		crate::cpp_api::l_item::install(lua, &core, &self.content)?;
 		crate::cpp_api::l_craft::install(lua, &core, &self.content)?;
@@ -490,6 +511,8 @@ impl ScriptApiBase {
 		for event in [
 			"register_globalstep",
 			"register_on_step",
+			"register_mapgen_script",
+			"register_async_dofile",
 			"register_on_newplayer",
 			"register_on_respawnplayer",
 			"register_on_joinplayer",

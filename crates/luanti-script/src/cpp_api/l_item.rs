@@ -47,6 +47,17 @@ pub trait ContentRegistries {
 	fn item_def(&self) -> Option<&luanti_map::itemdef::ItemDefManager> {
 		None
 	}
+	/// `core.get_content_id(name)`: node id including alias resolution.
+	/// Implemented by the real registry sets; recording implementations
+	/// return `None` (the handler then falls back to the
+	/// `ServerRegistries` downcast).
+	fn node_id(&self, _name: &str) -> Option<ContentT> {
+		None
+	}
+	/// `core.get_name_from_content_id(content_id)`.
+	fn node_name(&self, _id: ContentT) -> Option<String> {
+		None
+	}
 }
 
 /// The default, real registries (`IWritableItemDefManager`,
@@ -103,6 +114,28 @@ impl ContentRegistries for ServerRegistries {
 	fn item_def(&self) -> Option<&luanti_map::itemdef::ItemDefManager> {
 		Some(&self.itemdef)
 	}
+
+	fn node_id(&self, name: &str) -> Option<ContentT> {
+		// NodeDefManager is not alias-aware until mod-load time, matching
+		// the downcast path's manual alias handling.
+		let alias = self.itemdef.get_alias(name);
+		for candidate in [name, alias.as_str()] {
+			if let Some(id) = self.nodedef.get_id(candidate) {
+				return Some(id);
+			}
+			match candidate {
+				"ignore" => return Some(luanti_map::mapnode::CONTENT_IGNORE),
+				"air" => return Some(luanti_map::mapnode::CONTENT_AIR),
+				"unknown" => return Some(luanti_map::mapnode::CONTENT_UNKNOWN),
+				_ => {}
+			}
+		}
+		None
+	}
+
+	fn node_name(&self, id: ContentT) -> Option<String> {
+		Some(self.nodedef.get(id).name.clone())
+	}
 }
 
 /// Alias of the shared registry handle.
@@ -153,10 +186,15 @@ pub fn install(lua: &Lua, core: &Table, registries: &ContentRegistriesHandle) ->
 			"get_content_id",
 			lua.create_function(move |_, name: String| -> mlua::Result<i64> {
 				let registries = registries.borrow();
+				// Generalized registry path (real registry sets implement
+				// alias resolution themselves).
+				if let Some(id) = registries.node_id(&name) {
+					return Ok(id as i64);
+				}
 				let Some(server) = registries.as_any().downcast_ref::<ServerRegistries>() else {
-					return Err(mlua::Error::external(ScriptError::new(
-						"get_content_id requires the ServerRegistries implementation",
-					)));
+					return Err(mlua::Error::external(ScriptError::new(format!(
+						"get_content_id requires the ServerRegistries implementation (name={name:?})",
+					))));
 				};
 				// If this is called at mod load time, NodeDefManager isn't
 				// aware of aliases yet, so we need to handle them manually.
@@ -189,6 +227,9 @@ pub fn install(lua: &Lua, core: &Table, registries: &ContentRegistriesHandle) ->
 			"get_name_from_content_id",
 			lua.create_function(move |_, content_id: i64| {
 				let registries = registries.borrow();
+				if let Some(name) = registries.node_name(content_id as ContentT) {
+					return Ok(name);
+				}
 				let Some(server) = registries.as_any().downcast_ref::<ServerRegistries>() else {
 					return Err(mlua::Error::external(ScriptError::new(
 						"get_name_from_content_id requires the ServerRegistries implementation",
