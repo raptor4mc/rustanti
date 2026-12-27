@@ -57,6 +57,7 @@ pub mod mapgen_v6;
 pub mod treegen;
 pub mod voxelalgorithms;
 pub mod wire;
+pub mod shutdown_state;
 
 pub use mapnode::{
     ContentLightingFlags, ContentT, LightBank, MapNode, Rotation, CONTENT_AIR, CONTENT_IGNORE,

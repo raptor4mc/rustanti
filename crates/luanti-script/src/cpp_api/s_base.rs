@@ -103,6 +103,10 @@ pub struct ScriptApiBase {
 	log: Rc<RefCell<Vec<LogLine>>>,
 	registry: Rc<RefCell<CallbackRegistry>>,
 	content: crate::cpp_api::l_item::ContentRegistriesHandle,
+	env_cell: Rc<crate::cpp_api::l_env::EnvIfaceCell>,
+	read_node: crate::cpp_api::l_env::NodeConversionSlot,
+	push_node: crate::cpp_api::l_env::NodeConversionSlot,
+	inventories: Rc<RefCell<crate::cpp_api::l_inventory::ServerInventoryMgr>>,
 }
 
 impl ScriptApiBase {
@@ -144,6 +148,14 @@ impl ScriptApiBase {
 			log: Rc::new(RefCell::new(Vec::new())),
 			registry: Rc::new(RefCell::new(CallbackRegistry::default())),
 			content: registries,
+			env_cell: crate::cpp_api::l_env::EnvIfaceCell::new(Rc::new(
+				RefCell::new(crate::cpp_api::l_env::NullEnv),
+			)),
+			read_node: Rc::new(RefCell::new(None)),
+			push_node: Rc::new(RefCell::new(None)),
+			inventories: Rc::new(RefCell::new(
+				crate::cpp_api::l_inventory::ServerInventoryMgr::default(),
+			)),
 		};
 		base.install_core_stubs()?;
 		base.install_deterministic_os_time()?;
@@ -191,6 +203,37 @@ impl ScriptApiBase {
 		self.content.clone()
 	}
 
+	/// The env-node hook (`GET_ENV_PTR`). Starts as [`NullEnv`]; the host
+	/// swaps in its implementation before loading scripts via
+	/// [`Self::set_env_iface`].
+	pub fn env_iface(&self) -> crate::cpp_api::l_env::EnvScriptIfaceHandle {
+		self.env_cell.current()
+	}
+
+	/// Replace the env-node hook (call before loading builtin so the
+	/// already-installed closures see the new implementation).
+	pub fn set_env_iface(&self, iface: crate::cpp_api::l_env::EnvScriptIfaceHandle) {
+		*self.env_cell.0.borrow_mut() = iface;
+	}
+
+	/// The Lua `read_node` conversion function registered by builtin
+	/// (upstream `CUSTOM_RIDX_READ_NODE`).
+	pub fn read_node_slot(&self) -> crate::cpp_api::l_env::NodeConversionSlot {
+		self.read_node.clone()
+	}
+
+	/// The Lua `push_node` conversion function (upstream
+	/// `CUSTOM_RIDX_PUSH_NODE`).
+	pub fn push_node_slot(&self) -> crate::cpp_api::l_env::NodeConversionSlot {
+		self.push_node.clone()
+	}
+
+	/// The server inventory manager backing `core.get_inventory` &
+	/// InvRef (`getServerInventoryMgr()`).
+	pub fn inventories(&self) -> Rc<RefCell<crate::cpp_api::l_inventory::ServerInventoryMgr>> {
+		self.inventories.clone()
+	}
+
 	/// Log one line (used by `core.log` and from Rust-side code).
 	pub fn log(&self, level: &str, message: &str) {
 		self.log.borrow_mut().push(LogLine {
@@ -201,6 +244,9 @@ impl ScriptApiBase {
 
 	/// Install `os.time` derived from the simulation clock so that the boot
 	/// sequence (`math.randomseed` in `builtin/init.lua`) is deterministic.
+	/// Also provides the LuaJIT/5.1 `unpack` global (upstream runs LuaJIT;
+	/// builtin scripts like `builtin/async/game.lua` and
+	/// `builtin/game/async.lua` call the bare global).
 	fn install_deterministic_os_time(&self) -> ScriptResult<()> {
 		let clock = self.clock.clone();
 		let os: mlua::Table = self.lua.globals().get("os")?;
@@ -209,6 +255,30 @@ impl ScriptApiBase {
 			Ok(t)
 		})?;
 		os.set("time", time_fn)?;
+		let unpack_fn = self.lua.create_function(|_lua, args: MultiValue| {
+			let it = args.into_vec();
+			if it.is_empty() {
+				return Err(mlua::Error::runtime("bad argument #1 to 'unpack' (table expected)"));
+			}
+			let t = match &it[0] {
+				Value::Table(t) => t.clone(),
+				_ => return Err(mlua::Error::runtime("bad argument #1 to 'unpack' (table expected)")),
+			};
+			let from = match it.get(1) {
+				Some(Value::Nil) | None => 1,
+				Some(v) => crate::common::helper::check_integer(v).map_err(mlua::Error::external)?,
+			};
+			let to = match it.get(2) {
+				Some(Value::Nil) | None => t.raw_len() as i64,
+				Some(v) => crate::common::helper::check_integer(v).map_err(mlua::Error::external)?,
+			};
+			let mut out = mlua::MultiValue::new();
+			for i in (from..=to).rev() {
+				out.push_front(t.raw_get(i)?);
+			}
+			Ok(out)
+		})?;
+		self.lua.globals().set("unpack", unpack_fn)?;
 		Ok(())
 	}
 
@@ -270,9 +340,13 @@ impl ScriptApiBase {
 			"get_last_run_mod",
 			lua.create_function(move |_, ()| Ok(last_mod_b.borrow().clone()))?,
 		)?;
+		let last_mod_c = self.last_run_mod.clone();
 		core.set(
 			"set_last_run_mod",
-			lua.create_function(|_, _mod: String| Ok(()))?,
+			lua.create_function(move |_, mod_: String| {
+				*last_mod_c.borrow_mut() = mod_;
+				Ok(())
+			})?,
 		)?;
 		let mod_paths = self.mod_paths.clone();
 		core.set(
@@ -342,6 +416,44 @@ impl ScriptApiBase {
 		// -- item / node / craft registration (real conversion) -------------
 		crate::cpp_api::l_item::install(lua, &core, &self.content)?;
 		crate::cpp_api::l_craft::install(lua, &core, &self.content)?;
+		crate::cpp_api::l_item_stack::install(lua, &core, &self.content)?;
+
+		// -- node conversion slots (upstream CUSTOM_RIDX_READ_NODE / _PUSH_NODE)
+		// Builtin `common/item_s.lua` registers its converters through these.
+		{
+			let slot = self.read_node.clone();
+			core.set(
+				"set_read_node",
+				lua.create_function(move |_, func: mlua::Function| {
+					*slot.borrow_mut() = Some(func);
+					Ok(())
+				})?,
+			)?;
+		}
+		{
+			let slot = self.push_node.clone();
+			core.set(
+				"set_push_node",
+				lua.create_function(move |_, func: mlua::Function| {
+					*slot.borrow_mut() = Some(func);
+					Ok(())
+				})?,
+			)?;
+		}
+		// -- env node surface (l_env.cpp node functions this wave) -----------
+		crate::cpp_api::l_env::install(
+			lua,
+			&core,
+			&self.env_cell,
+			&self.content,
+			&self.read_node,
+			&self.push_node,
+		)?;
+		{
+			let inv: crate::cpp_api::l_inventory::InventoryMgrsHandle =
+				self.inventories.clone();
+			crate::cpp_api::l_inventory::install(lua, &core, &self.content, &inv)?;
+		}
 
 		// -- generic register_* recorder ------------------------------------
 		// For any `core.register_<event>` that the builtin Lua does not

@@ -42,6 +42,7 @@
 pub mod builtin_boot;
 pub mod common;
 pub mod cpp_api;
+pub mod script;
 pub mod sim_clock;
 
 /// Error type used across the script engine. Carries an already formatted
