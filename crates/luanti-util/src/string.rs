@@ -450,13 +450,15 @@ pub fn c_strtod_prefix(s: &str) -> Option<f64> {
     let text = &t[..mant_end.max(start)];
     // use Rust's parser for the mantissa portion; exponent handled by strtod
     // semantics through the same scanner: reparse with exponent included.
+    // `full`/`text` already include the sign, so do not negate again
+    // (the `neg` flag is only needed for the mantissa-free hex path above).
     let full = &t[..i];
     match full.parse::<f64>() {
-        Ok(v) => Some(if neg { -v } else { v }),
+        Ok(v) => Some(v),
         Err(_) => {
             // Fall back: parse mantissa only
             match text.parse::<f64>() {
-                Ok(v) => Some(if neg { -v } else { v }),
+                Ok(v) => Some(v),
                 Err(_) => None,
             }
         }
