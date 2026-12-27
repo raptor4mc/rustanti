@@ -19,6 +19,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
 pub mod auth;
+pub mod clientpackets;
 pub mod connection;
 pub mod mtp;
 pub mod serverhandler;
