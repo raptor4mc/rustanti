@@ -40,10 +40,10 @@ Box: 2 cores / 7 GB — builds are slow; stagger verification, never build in pa
 | 2 | mapblock/mapsector/map + database backends (files/sqlite, MapDatabase), network connection/MTP + serverpackets, itemgroup/sound, test ports tail | ✅ done — 185 tests |
 | 3 | BE wire arbitration; serverenvironment + SAO stack; Lua content surface (register_node/item/craft); server packet handlers (TOSERVER_*) | ✅ done — 271 tests |
 | 4 | mapgen family + blockmodifier/LBM + voxalgo + emerge + dungeongen + remoteplayer/player DB + auth DB | ✅ done — 377 tests |
-| 5 | luanti-script: env node API, inventory/itemstack surface, SRP-6a + login handshake, async engine, l_server, privs, shutdown state | **running** (deleg_47d09188, 4 agents) |
-| 6 | net depth: clientpackets parse side, chat wire depth | queued |
+| 5 | luanti-script: env node API, inventory/itemstack surface, SRP-6a + login handshake (bit-exact vs compiled C), async engine, l_server, privs, shutdown state | ✅ done — 465 tests |
+| 6 | net depth (TOCLIENT_* parse, chat module, modchannels), server mod-loading + mod storage + game bootstrap scoreboard, formspec parser | **running** (deleg_0c65bedf, 4 agents) |
 | 7 | server core assembly (Server struct, mods, itemdef registration, storage, shutdown state machine), game bootstrap integration tests → first launchable binary | queued |
-| 8 | render (Vulkan default + OpenGL fallback via RenderBackend trait), formspec parser (in luanti-util), client-side prep (content_mapblock mesh data) | queued |
+| 8 | render (Vulkan default + OpenGL fallback via RenderBackend trait), client-side prep (content_mapblock mesh data) | queued |
 
 ## Quirk catalog (must preserve)
 
