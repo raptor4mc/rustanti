@@ -79,6 +79,11 @@ impl ItemStackMetadata {
 		self.stringvars.get(name).cloned().unwrap_or_default()
 	}
 
+	/// `getStrings()`: full copy of the string map (including the "" key).
+	pub fn get_strings(&self) -> BTreeMap<String, String> {
+		self.stringvars.clone()
+	}
+
 	/// SimpleMetadata::setString
 	pub fn set_string(&mut self, name: &str, var: &str) -> bool {
 		let mut clean_name = name.to_string();

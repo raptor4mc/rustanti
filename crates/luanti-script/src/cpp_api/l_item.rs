@@ -42,6 +42,11 @@ pub trait ContentRegistries {
 	fn as_any(&self) -> &dyn std::any::Any;
 	/// Mutable downcast support.
 	fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
+	/// The real `IItemDefManager` backing itemstring parsing, stacking and
+	/// tool capabilities. Recording test implementations return `None`.
+	fn item_def(&self) -> Option<&luanti_map::itemdef::ItemDefManager> {
+		None
+	}
 }
 
 /// The default, real registries (`IWritableItemDefManager`,
@@ -93,6 +98,10 @@ impl ContentRegistries for ServerRegistries {
 
 	fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
 		self
+	}
+
+	fn item_def(&self) -> Option<&luanti_map::itemdef::ItemDefManager> {
+		Some(&self.itemdef)
 	}
 }
 
