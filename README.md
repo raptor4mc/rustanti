@@ -68,6 +68,8 @@ Box: 2 cores / 7 GB — builds are slow; stagger verification, never build in pa
 
 ## Architecture decisions (locked)
 
+- Rendering: backend-agnostic luanti-render core (mesh building, light baking, `RenderBackend` trait) with TWO backends: `vulkan` (ash) — **the standard/default** — and `opengl` (modern GL 3.3+ core implementing the same submission API, NOT a port of Irrlicht's scene-graph GL pipeline). Switch via `render_backend = vulkan | opengl` in minetest.conf at startup; runtime fallback if Vulkan device creation fails; in-game toggle later. Both compile in behind feature flags.
+
 - Host-trait injection instead of direct deps (SaoScriptIface / ServerPacketHandlerEnv / ServerEnvironmentScript patterns).
 - `BTreeMap` where upstream iterates unordered, for determinism.
 - Mapgen modules compose over a `Mapgen` base without MapgenBasic (biomes/dust/ores stages separate).
