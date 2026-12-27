@@ -15,13 +15,13 @@ use luanti_irr::CMatrix4;
 
 use crate::activeobject::{
     ActiveObject, ActiveObjectType, AttachmentData, BoneOverride, BoneOverrideMap, ObjectT,
-    ao_cmd, attachment_flags, DEGTORAD, RADTODEG,
+    ao_cmd, DEGTORAD, RADTODEG,
 };
 use crate::irr_math::V3f;
 use crate::itemgroup::{itemgroup_get, ItemGroupList};
 use crate::serialization::Writer;
 use crate::serveractiveobject::{
-    PlayerHPChangeReason, SaoCommon, SaoEnvApi, ServerActiveObject, TrackAnimSpec, TrackId,
+    SaoCommon, SaoEnvApi, ServerActiveObject, TrackAnimSpec, TrackId,
 };
 
 /// `UnitSAO::TrackAnimation::State`
@@ -185,9 +185,13 @@ impl UnitSao {
             ));
         }
 
-        for (track, track_info) in self.m_animation.tracks.iter_mut() {
-            let track = track.clone();
-            match track_info.state {
+        let track_ids: Vec<TrackId> = self.m_animation.tracks.keys().cloned().collect();
+        for track in track_ids {
+            let state = match self.m_animation.tracks.get(&track) {
+                Some(info) => info.state,
+                None => continue,
+            };
+            match state {
                 TrackAnimationState::Sent => {}
                 TrackAnimationState::NeedsResend => {
                     out.push(crate::activeobject::ActiveObjectMessage::new(
@@ -211,7 +215,9 @@ impl UnitSao {
                     ));
                 }
             }
-            track_info.state = TrackAnimationState::Sent;
+            if let Some(track_info) = self.m_animation.tracks.get_mut(&track) {
+                track_info.state = TrackAnimationState::Sent;
+            }
         }
 
         if !self.m_bone_override_sent {
@@ -268,10 +274,12 @@ impl UnitSao {
             let obj = env.get_active_object_rc(attachment.parent_id);
             let is_self = obj
                 .as_ref()
-                .map(|rc| std::ptr::eq(
-                    Rc::as_ptr(rc) as *const u8,
-                    self as *const UnitSao as *const u8,
-                ))
+                .map(|rc| {
+                    std::ptr::eq(
+                        crate::serveractiveobject::ao_rc_obj_ptr(rc),
+                        self as *const UnitSao as *const u8,
+                    )
+                })
                 .unwrap_or(false);
             if is_self {
                 debug_assert!(false);
@@ -285,7 +293,7 @@ impl UnitSao {
                     match next {
                         Some(p) => {
                             let same = std::ptr::eq(
-                                Rc::as_ptr(&p) as *const u8,
+                                crate::serveractiveobject::ao_rc_obj_ptr(&p),
                                 self as *const UnitSao as *const u8,
                             );
                             if same {
@@ -370,7 +378,9 @@ impl UnitSao {
         // Cannot use for-loop here: setAttachment() modifies
         // 'm_attachment_child_ids'!
         while !self.m_attachment_child_ids.is_empty() {
-            let child_id = *self.m_attachment_child_ids.iter().next().unwrap();
+            let Some(child_id) = self.m_attachment_child_ids.iter().next().copied() else {
+                return;
+            };
 
             if let Some(child) = env.get_active_object_rc(child_id) {
                 child.borrow_mut().clear_parent_attachment(env);
@@ -460,7 +470,7 @@ impl UnitSao {
         os.write_f32(props.rotation.interp_duration);
         os.write_f32(props.scale.interp_duration);
         os.write_u8(
-            ((props.position.absolute as u8) << 0)
+            (props.position.absolute as u8)
                 | ((props.rotation.absolute as u8) << 1)
                 | ((props.scale.absolute as u8) << 2),
         );

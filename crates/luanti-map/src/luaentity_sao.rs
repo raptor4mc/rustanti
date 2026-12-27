@@ -21,10 +21,9 @@ use crate::mapblock::BS;
 use crate::serialization::{Reader, SerializationError, Writer};
 use crate::serveractiveobject::{
     PlayerHPChangeReason, PlayerHPChangeReasonType, SaoCommon, SaoEnvApi, ServerActiveObject,
-    TrackAnimSpec, TrackId,
 };
 use crate::tool::{get_punch_damage, ToolCapabilities};
-use crate::unit_sao::{UnitSao, LATEST_PROTOCOL_VERSION};
+use crate::unit_sao::UnitSao;
 use crate::activeobject::{DEGTORAD};
 
 /// `LuaEntitySAO`
@@ -52,6 +51,7 @@ pub struct LuaEntitySao {
 
 impl LuaEntitySao {
     /// `LuaEntitySAO(env, pos, data)` — used by the environment to load SAO.
+    #[allow(unused_assignments)] // initial values mirror upstream declarations
     pub fn from_static_data(
         env: &mut dyn SaoEnvApi,
         pos: V3f,
@@ -671,7 +671,7 @@ impl ServerActiveObject for LuaEntitySao {
             return 0;
         }
 
-        let old_hp = self.get_hp() as i32;
+        let _old_hp = self.get_hp();
         let mut selected_item = crate::inventory::ItemStack::default();
         let mut hand_item = crate::inventory::ItemStack::default();
         let mut tool_item: Option<crate::inventory::ItemStack> = None;
@@ -697,7 +697,7 @@ impl ServerActiveObject for LuaEntitySao {
             toolcap,
             dir,
             if result.did_punch {
-                result.damage as i32
+                result.damage
             } else {
                 0
             },
@@ -707,7 +707,7 @@ impl ServerActiveObject for LuaEntitySao {
             let reason = PlayerHPChangeReason::player_punch(
                 puncher.map(|p| p.borrow().get_id()),
             );
-            let hp = self.get_hp() as i32 - result.damage as i32;
+            let hp = self.get_hp() as i32 - result.damage;
             self.set_hp(env, hp, &reason);
         }
 
@@ -828,7 +828,7 @@ pub fn modulo360f(f: f32) -> f32 {
 pub fn wrapped_approach_shortest(seen: f32, target: f32, amount: f32, step: f32) -> f32 {
     let mut d = modulo360f(target - seen);
     if d > step / 2.0 {
-        d = d - step;
+        d -= step;
     }
     if (d.abs() - amount) <= 0.0 {
         return modulo360f(target);

@@ -268,12 +268,12 @@ impl ObjectProperties {
         for texture in &self.textures {
             os.push_str(&format!("\"{}\" ", texture));
         }
-        os.push_str("]");
+        os.push(']');
         os.push_str(", colors=[");
         for color in &self.colors {
             put_color(&mut os, *color);
         }
-        os.push_str("]");
+        os.push(']');
         os.push_str(&format!(
             ", spritediv=({},{})",
             self.spritediv.x, self.spritediv.y
@@ -430,12 +430,10 @@ impl ObjectProperties {
 
         // use special value to tell apart nil, fully transparent and other colors
         const NULL_BGCOLOR: SColor = SColor::from_u32(0x01010101); // {0, 1, 1, 1}
-        if self.nametag_bgcolor.is_none() {
-            os.write_argb8(NULL_BGCOLOR);
-        } else if self.nametag_bgcolor.unwrap().get_alpha() == 0 {
-            os.write_argb8(SColor::argb(0, 0, 0, 0));
-        } else {
-            os.write_argb8(self.nametag_bgcolor.unwrap());
+        match self.nametag_bgcolor {
+            None => os.write_argb8(NULL_BGCOLOR),
+            Some(color) if color.get_alpha() == 0 => os.write_argb8(SColor::argb(0, 0, 0, 0)),
+            Some(color) => os.write_argb8(color),
         }
 
         os.write_u8(self.rotate_selectionbox as u8);

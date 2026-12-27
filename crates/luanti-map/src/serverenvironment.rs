@@ -18,25 +18,23 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
-use crate::activeobject::{ActiveObject, ActiveObjectMessage, ActiveObjectType};
+use crate::activeobject::{ActiveObjectMessage, ActiveObjectType};
 use crate::activeobjectmgr::ActiveObjectMgr;
 use crate::irr_math::{V3f, V3s16};
 use crate::luaentity_sao::LuaEntitySao;
 use crate::map::Map;
 use crate::mapblock::{
-    get_node_block_pos, MapBlock, BLOCK_TIMESTAMP_UNDEFINED, MOD_REASON_ADD_ACTIVE_OBJECT_RAW,
+    get_node_block_pos, BLOCK_TIMESTAMP_UNDEFINED, MOD_REASON_ADD_ACTIVE_OBJECT_RAW,
     MOD_REASON_BLOCK_EXPIRED, MOD_REASON_CLEAR_ALL_OBJECTS, MOD_REASON_REMOVE_OBJECTS_REMOVE,
     MOD_REASON_STATIC_DATA_ADDED, MOD_REASON_STATIC_DATA_CHANGED, MOD_REASON_STATIC_DATA_REMOVED,
     MOD_REASON_UNKNOWN, MOD_STATE_WRITE_AT_UNLOAD, MOD_STATE_WRITE_NEEDED,
 };
-use crate::mapnode::MapNode;
 use crate::nodetimer::NodeTimer;
 use crate::serveractiveobject::{
     GuidGenerator, MyGuid, SaoEnvApi, ServerActiveObject, ServerEnvironmentScript,
 };
 use crate::mapblock::BS;
 use crate::staticobject::StaticObject;
-use crate::tool::ToolCapabilities;
 
 /// A number that is much smaller than the timeout for particle spawners
 /// should/could ever be (upstream `PARTICLE_SPAWNER_NO_EXPIRY`).
@@ -92,8 +90,8 @@ impl ActiveBlockList {
     pub fn update(
         &mut self,
         active_players: &[V3s16],
-        active_block_range: s16_alias::S16,
-        _active_object_range: s16_alias::S16,
+        active_block_range: i16,
+        _active_object_range: i16,
         blocks_removed: &mut std::collections::BTreeSet<V3s16>,
         blocks_added: &mut std::collections::BTreeSet<V3s16>,
         extra_blocks_added: &mut std::collections::BTreeSet<V3s16>,
@@ -160,12 +158,6 @@ impl ActiveBlockList {
     }
 }
 
-/// alias module to keep the upstream s16 name tidy
-pub mod s16_alias {
-    pub type S16 = i16;
-}
-use s16_alias::S16;
-
 /// `ServerEnvironment`
 pub struct ServerEnvironment {
     // The map
@@ -202,6 +194,7 @@ pub struct ServerEnvironment {
 
     // Settings caches (upstream g_settings); constructor takes the values
     m_cache_active_block_mgmt_interval: f32,
+    #[allow(dead_code)] // ABM/LBM handling is a later wave
     m_cache_abm_interval: f32,
     m_cache_nodetimer_interval: f32,
     // Environment base class state (upstream src/environment.h)
@@ -382,6 +375,23 @@ impl ServerEnvironment {
     */
 
     /// `getActiveObject`
+    /// Test-only helpers mirroring upstream unittest access.
+    #[doc(hidden)]
+    pub fn insert_sao_for_unittest(&mut self, id: u16, obj: Rc<RefCell<dyn ServerActiveObject>>) {
+        self.m_ao_manager.insert_object_for_unittest(id, obj);
+    }
+
+    #[doc(hidden)]
+    pub fn set_times_for_unittest(&mut self, game_time: u32, last_clear_objects_time: u32) {
+        self.m_game_time = game_time;
+        self.m_last_clear_objects_time = last_clear_objects_time;
+    }
+
+    #[doc(hidden)]
+    pub fn set_meta_loaded_for_unittest(&mut self) {
+        self.m_meta_loaded = true;
+    }
+
     pub fn get_active_object_rc(
         &mut self,
         id: u16,
@@ -575,7 +585,7 @@ impl ServerEnvironment {
         }
 
         // Remove objects in all loadable blocks
-        let mut num_blocks_checked = 0usize;
+        let mut _num_blocks_checked = 0usize;
         let mut num_blocks_cleared = 0usize;
         let mut num_objs_cleared = 0u32;
         for p in &loadable_blocks {
@@ -592,7 +602,7 @@ impl ServerEnvironment {
                 num_objs_cleared += num_cleared;
                 num_blocks_cleared += 1;
             }
-            num_blocks_checked += 1;
+            _num_blocks_checked += 1;
         }
         self.m_map.unload_unreferenced_blocks(None);
 
@@ -746,7 +756,7 @@ impl ServerEnvironment {
                     continue;
                 };
                 let pos = block.get_pos();
-                drop(block);
+                let _ = &block; // upstream: block dropped at end of scope
                 self.activate_block(pos);
             }
 
@@ -758,7 +768,7 @@ impl ServerEnvironment {
                     continue;
                 };
                 let pos = block.get_pos();
-                drop(block);
+                let _ = &block; // upstream: block dropped at end of scope
                 self.activate_block(pos);
             }
 
@@ -820,7 +830,7 @@ impl ServerEnvironment {
             }
 
             let ids = self.m_ao_manager.ids();
-            let env = self;
+            let env: &mut ServerEnvironment = self;
             for id in ids {
                 let Some(rc) = env.m_ao_manager.get_active_object_rc(id) else {
                     continue;
@@ -851,11 +861,12 @@ impl ServerEnvironment {
         /*
             Manage particle spawner expiration
         */
-        self.m_particle_management_timer += dtime;
-        if self.m_particle_management_timer >= 1.0 {
-            self.m_particle_management_timer -= 1.0;
+        let env = self;
+        env.m_particle_management_timer += dtime;
+        if env.m_particle_management_timer >= 1.0 {
+            env.m_particle_management_timer -= 1.0;
             let mut expired = Vec::new();
-            for (id, time) in self.m_particle_spawners.iter_mut() {
+            for (id, time) in env.m_particle_spawners.iter_mut() {
                 // non expiring spawners
                 if *time == PARTICLE_SPAWNER_NO_EXPIRY {
                     continue;
@@ -866,7 +877,7 @@ impl ServerEnvironment {
                 }
             }
             for id in expired {
-                self.delete_particle_spawner(id, true);
+                env.delete_particle_spawner(id, true);
             }
         }
     }
@@ -958,6 +969,7 @@ impl ServerEnvironment {
         ************ Private methods *************
     */
 
+    #[allow(dead_code)] // used by later waves (PlayerSAO / script integration)
     fn m_script_mut(&mut self) -> &mut Box<dyn ServerEnvironmentScript> {
         &mut self.m_script
     }
@@ -969,13 +981,12 @@ impl ServerEnvironment {
         from_static: Option<&StaticObject>,
         dtime_s: u32,
     ) -> u16 {
-        let id = {
-            let mut obj = object.borrow_mut();
-            obj.get_id()
-        };
         if !self.m_ao_manager.register_sao(Rc::clone(&object)) {
             return 0;
         }
+        // register_sao assigns a fresh id when needed (upstream reads the id
+        // after registerObject as well)
+        let id = object.borrow().get_id();
 
         // Register reference in scripting api (must be done before post-init)
         self.m_script.add_object_reference(id);
@@ -1057,18 +1068,13 @@ impl ServerEnvironment {
         obj: &Rc<RefCell<dyn ServerActiveObject>>,
         pos: V3f,
     ) -> StaticObject {
-        let (type_, pos_obj, allowed) = {
+        let (type_, data) = {
             let o = obj.borrow();
             let mut data = String::new();
             // assert(s_obj->isStaticAllowed()) — callers guarantee this
-            let _ = allowed_holder(&mut data);
-            o.get_static_data(self, &mut data_placeholder(&mut String::new()));
-            (o.get_type(), o.get_base_position(), o.is_static_allowed())
+            o.get_static_data(self, &mut data);
+            (o.get_type(), data)
         };
-        let _ = (pos_obj, allowed);
-        // Re-fetch data properly (the closure above only warms the borrow)
-        let mut data = String::new();
-        obj.borrow().get_static_data(self, &mut data);
         StaticObject::new(type_ as u8, pos, data)
     }
 
@@ -1169,10 +1175,10 @@ impl ServerEnvironment {
         }
 
         // Activate stored objects
-        let stored: Vec<StaticObject> = {
-            let block = self.m_map.get_block_no_create_no_ex(blockpos).unwrap();
-            block.m_static_objects.get_all_stored().to_vec()
+        let Some(block) = self.m_map.get_block_no_create_no_ex(blockpos) else {
+            return;
         };
+        let stored: Vec<StaticObject> = block.m_static_objects.get_all_stored().to_vec();
         let mut new_stored: Vec<StaticObject> = Vec::new();
         for s_obj in &stored {
             // Create an active object from the data
@@ -1209,8 +1215,7 @@ impl ServerEnvironment {
 
         // Clear stored list
         // Add leftover failed stuff to stored list
-        {
-            let block = self.m_map.get_block_no_create_no_ex(blockpos).unwrap();
+        if let Some(block) = self.m_map.get_block_no_create_no_ex(blockpos) {
             block.m_static_objects.clear_stored();
             for s_obj in &new_stored {
                 block.m_static_objects.push_stored(s_obj.clone());
@@ -1254,7 +1259,7 @@ impl ServerEnvironment {
 
         // Set current time as timestamp
         block.set_timestamp_no_changed_flag(self.m_game_time);
-        drop(block);
+        let _ = &block; // upstream: block dropped at end of scope
 
         // Activate stored objects
         self.activate_objects(blockpos, dtime_s);
@@ -1336,7 +1341,7 @@ impl ServerEnvironment {
 
                 let s_obj = self.make_static_object(&rc, objectpos);
                 // Save to block where object is located
-                self.save_static_to_block(blockpos_o, id, &s_obj, MOD_REASON_STATIC_DATA_ADDED);
+                self.save_static_to_block(blockpos_o, id, &rc, &s_obj, MOD_REASON_STATIC_DATA_ADDED);
 
                 continue;
             }
@@ -1430,7 +1435,7 @@ impl ServerEnvironment {
 
                 // If pending, save to active list, otherwise save to stored list.
                 let store_id = if pending_delete { id } else { 0 };
-                if !self.save_static_to_block(blockpos, store_id, &s_obj, reason) {
+                if !self.save_static_to_block(blockpos, store_id, &rc, &s_obj, reason) {
                     force_delete = true;
                 }
             } else {
@@ -1501,7 +1506,7 @@ impl ServerEnvironment {
     }
 
     /// `saveStaticToBlock`
-    pub fn save_static_to_block(&mut self, blockpos: V3s16, store_id: u16, s_obj: &StaticObject, mod_reason: u32) -> bool {
+    pub fn save_static_to_block(&mut self, blockpos: V3s16, store_id: u16, obj: &Rc<RefCell<dyn ServerActiveObject>>, s_obj: &StaticObject, mod_reason: u32) -> bool {
         let Some(block) = self.m_map.emerge_block(blockpos, true) else {
             eprintln!(
                 "ServerEnv: Failed to emerge block when saving static data of object to it. id={}",
@@ -1514,11 +1519,9 @@ impl ServerEnvironment {
             return false;
         }
 
-        if let Some(rc) = self.m_ao_manager.get_active_object_rc(store_id) {
-            let mut obj = rc.borrow_mut();
-            obj.common_mut().m_static_exists = true;
-            obj.common_mut().m_static_block = blockpos;
-        }
+        let mut o = obj.borrow_mut();
+        o.common_mut().m_static_exists = true;
+        o.common_mut().m_static_block = blockpos;
 
         true
     }
@@ -1597,13 +1600,6 @@ pub enum MetaError {
     WriteFailed,
     AlreadyLoaded,
     NoGameTime,
-}
-
-fn allowed_holder(_data: &mut String) {}
-
-fn data_placeholder(_s: &mut String) -> &mut String {
-    // placeholder never dereferenced; see make_static_object
-    Box::leak(Box::new(String::new()))
 }
 
 /// `floatToInt` (upstream util/numeric.h)

@@ -18,6 +18,11 @@ use std::rc::Rc;
 use crate::irr_math::{Aabb3f, V3f};
 use crate::activeobject::ActiveObject;
 
+/// Callback type used by the server specialization's `forEach`-style loops
+/// (upstream passes the same signature inline).
+pub type SaoForEachCb<'a> =
+    &'a mut dyn FnMut(u16, &Rc<RefCell<dyn crate::serveractiveobject::ServerActiveObject>>) -> bool;
+
 /// Generic `ActiveObjectMgr<T>` (upstream: `src/activeobjectmgr.h`).
 pub struct ActiveObjectMgr<T: ?Sized> {
     // Note that this is ordered to fix #10985 (upstream ModifySafeMap).
@@ -38,6 +43,13 @@ impl<T: ?Sized> Default for ActiveObjectMgr<T> {
 
 impl<T: ?Sized> ActiveObjectMgr<T> {
     /// `getActiveObject`
+    /// Test-only: insert an object with a fixed id (mirrors upstream tests
+    /// that poke `getActiveObjects()` directly).
+    #[doc(hidden)]
+    pub fn insert_object_for_unittest(&mut self, id: u16, obj: Rc<RefCell<T>>) {
+        self.m_active_objects.insert(id, obj);
+    }
+
     pub fn get_active_object_rc(&self, id: u16) -> Option<Rc<RefCell<T>>> {
         self.m_active_objects.get(&id).cloned()
     }
@@ -141,10 +153,7 @@ impl ActiveObjectMgr<dyn crate::serveractiveobject::ServerActiveObject> {
         &mut self,
         obj: Rc<RefCell<dyn crate::serveractiveobject::ServerActiveObject>>,
     ) -> bool {
-        let (id, pos) = {
-            let o = obj.borrow();
-            (o.get_id(), o.get_base_position())
-        };
+        let id = obj.borrow().get_id();
         let final_id = if id == 0 {
             let new_id = self.get_free_id();
             if new_id == 0 {
@@ -166,9 +175,10 @@ impl ActiveObjectMgr<dyn crate::serveractiveobject::ServerActiveObject> {
     /// `server::ActiveObjectMgr::clearIf` — if cb returns true, the obj will
     /// be deleted. Note: unlike upstream, the callback receives the object
     /// id so it can look the object up again via `get_active_object_rc`.
+    #[allow(clippy::type_complexity)] // mirrors the upstream inline signature
     pub fn clear_if(
         &mut self,
-        cb: &mut dyn FnMut(u16, &Rc<RefCell<dyn crate::serveractiveobject::ServerActiveObject>>) -> bool,
+        cb: SaoForEachCb,
     ) {
         for id in self.ids() {
             let Some(rc) = self.m_active_objects.get(&id).cloned() else {
@@ -205,6 +215,7 @@ impl ActiveObjectMgr<dyn crate::serveractiveobject::ServerActiveObject> {
     pub fn update_object_pos(&mut self, _id: u16, _pos: V3f) {}
 
     /// `server::ActiveObjectMgr::getObjectsInsideRadius`
+    #[allow(clippy::type_complexity)] // mirrors the upstream inline signature
     pub fn get_objects_inside_radius(
         &mut self,
         pos: V3f,
@@ -251,6 +262,8 @@ impl ActiveObjectMgr<dyn crate::serveractiveobject::ServerActiveObject> {
     }
 
     /// `server::ActiveObjectMgr::getAddedActiveObjectsAroundPos`
+    #[allow(clippy::type_complexity)] // mirrors the upstream inline signature
+    #[allow(clippy::too_many_arguments)] // upstream parameter list
     pub fn get_added_active_objects_around_pos(
         &mut self,
         player_pos: V3f,

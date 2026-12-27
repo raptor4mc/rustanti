@@ -196,8 +196,25 @@ impl Map {
 
     /// Upstream virtual `emergeBlock` — defaults to `getBlockNoCreateNoEx`.
     pub fn emerge_block(&mut self, p: V3s16, create_blank: bool) -> Option<&mut MapBlock> {
-        let _ = create_blank;
-        self.get_block_no_create_no_ex(p)
+        // Upstream: if block exists, return it; else if create_blank is set
+        // (or the database has no stored copy) create a blank block.
+        if self.get_block_no_create_no_ex(p).is_some() {
+            return self.get_block_no_create_no_ex(p);
+        }
+        if !create_blank {
+            // No database backend on the base `Map`: upstream would try
+            // `m_database->loadBlock()` here; without one the block is
+            // simply absent.
+            return None;
+        }
+        if !self.m_sectors.contains_key(&V2s16::new(p.x, p.z)) {
+            self.m_sectors.insert(
+                V2s16::new(p.x, p.z),
+                MapSector::new(V2s16::new(p.x, p.z), Rc::clone(&self.gamedef)),
+            );
+        }
+        let sector = self.m_sectors.get_mut(&V2s16::new(p.x, p.z))?;
+        sector.create_blank_block(p.y).ok()
     }
 
     ////

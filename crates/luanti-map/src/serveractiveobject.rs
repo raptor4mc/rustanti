@@ -12,15 +12,14 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2010-2013 celeron55, Perttu Ahola <celeron55@gmail.com>
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 
 use crate::irr_math::{V3f, V3s16};
-use crate::activeobject::{BoneOverrideMap, quaternion_eq, 
-    ActiveObject, ActiveObjectMessage, ActiveObjectType, AttachmentData, BoneOverride,
-    ObjectT, ao_cmd,
+use crate::activeobject::{BoneOverrideMap, ActiveObject, ActiveObjectMessage,
+    ActiveObjectType, BoneOverride, ObjectT, ao_cmd,
 };
 use crate::itemgroup::ItemGroupList;
 use crate::inventory::ItemStack;
@@ -182,6 +181,7 @@ impl GuidGenerator {
 
     /// `next` — deterministic xorshift splitmix (upstream uses an OS-seeded
     /// mt19937_64; tests seed this generator explicitly).
+    #[allow(clippy::should_implement_trait)] // upstream name
     pub fn next(&mut self) -> MyGuid {
         self.state = self
             .state
@@ -357,6 +357,19 @@ pub type Observers = Option<HashSet<String>>;
 /// NOTE: `m_env` can be NULL upstream, but `step()` isn't called if it is
 /// (prototypes are used that way). Here the environment is passed as `&mut
 /// dyn SaoEnvApi` to the methods that need it.
+/// Address of the `dyn ServerActiveObject` value stored inside an
+/// `Rc<RefCell<dyn ServerActiveObject>>`.
+///
+/// `Rc::as_ptr` points at the `RefCell`, whose wrapped object starts after
+/// the borrow flag; identity comparisons against `&self` must use this
+/// helper (upstream compares raw pointers directly).
+pub fn ao_rc_obj_ptr(rc: &Rc<RefCell<dyn ServerActiveObject>>) -> *const u8 {
+    // `**rc` is the `RefCell`; `RefCell::as_ptr` yields a fat pointer whose
+    // data component addresses the wrapped object itself.
+    (**rc).as_ptr() as *const u8
+}
+
+#[allow(unused_variables)] // default methods document the upstream parameter names
 pub trait ServerActiveObject: ActiveObject {
     fn common(&self) -> &SaoCommon;
     fn common_mut(&mut self) -> &mut SaoCommon;

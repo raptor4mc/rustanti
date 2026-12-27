@@ -8,7 +8,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2010-2013 celeron55, Perttu Ahola <celeron55@gmail.com>
 
-use std::collections::HashSet;
 
 use luanti_irr::quaternion::Quaternion;
 use luanti_irr::Vector3d;

@@ -236,11 +236,11 @@ pub const SER_FMT_VER_LOWEST_READ: i32 = 0;
 pub const SER_FMT_VER_LOWEST_WRITE: i32 = 24;
 
 pub fn ser_ver_supported_read(v: i32) -> bool {
-    v >= SER_FMT_VER_LOWEST_READ && v <= SER_FMT_VER_HIGHEST_READ
+    (SER_FMT_VER_LOWEST_READ..=SER_FMT_VER_HIGHEST_READ).contains(&v)
 }
 
 pub fn ser_ver_supported_write(v: i32) -> bool {
-    v >= SER_FMT_VER_LOWEST_WRITE && v <= SER_FMT_VER_HIGHEST_WRITE
+    (SER_FMT_VER_LOWEST_WRITE..=SER_FMT_VER_HIGHEST_WRITE).contains(&v)
 }
 
 /// `clampToF1000` (upstream: util/serialize.h / numeric.h) — clamp position
@@ -333,7 +333,7 @@ pub fn decompress_zlib(data: &[u8]) -> Result<(Vec<u8>, usize), SerializationErr
 
 /// `compressZstd` — upstream maps zlib levels [0, 9] onto zstd [1, 10].
 pub fn compress_zstd(data: &[u8], level: i32) -> Result<Vec<u8>, SerializationError> {
-    let level = (level + 1).clamp(1, 22) as i32;
+    let level = (level + 1).clamp(1, 22);
     zstd::encode_all(std::io::Cursor::new(data), level)
         .map_err(|e| SerializationError::Serialization(format!("compressZstd: {e}")))
 }
