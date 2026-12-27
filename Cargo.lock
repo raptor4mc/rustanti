@@ -279,6 +279,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "luanti-server"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "luanti-map",
+ "luanti-net",
+ "luanti-script",
+ "luanti-util",
+ "zstd",
+]
+
+[[package]]
 name = "luanti-util"
 version = "0.1.0"
 dependencies = [

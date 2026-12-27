@@ -8,6 +8,7 @@ members = [
     "crates/luanti-render",
     "crates/luanti-net",
     "crates/luanti-script",
+    "crates/luanti-server",
 ]
 
 [workspace.package]

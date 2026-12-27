@@ -1,0 +1,22 @@
+[package]
+name = "luanti-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Dedicated server assembly (src/server.{h,cpp}) over the ported core crates"
+
+[[bin]]
+name = "luanti-server"
+path = "src/main.rs"
+
+[dependencies]
+luanti-net = { path = "../luanti-net" }
+luanti-script = { path = "../luanti-script" }
+luanti-map = { path = "../luanti-map" }
+luanti-util = { path = "../luanti-util" }
+libc = "0.2"
+# media announcement compression (TOCLIENT_ANNOUNCE_MEDIA, proto >= 48)
+zstd = "0.14"
+
+[lints]
+workspace = true
