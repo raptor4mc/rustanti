@@ -259,7 +259,9 @@ dependencies = [
 name = "luanti-net"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "luanti-util",
+ "zstd",
 ]
 
 [[package]]
