@@ -41,7 +41,7 @@ fn test_save_load(ver: u8) {
     assert!(max <= CONTENT_UNKNOWN as u32);
 
     let seed: u64 = 0x207366616e3520;
-    let mut ss = Vec::new();
+    let ss;
     {
         let mut block = MapBlock::new(p(0, 0, 0), Rc::clone(&gd));
         // Fill with data
@@ -156,6 +156,8 @@ fn test_save_29() {
     // no particular order is guaranteed
     if nn[0] > nn[1] {
         nn.swap(0, 1);
+    }
+    if ii[0] > ii[1] {
         ii.swap(0, 1);
     }
     assert_eq!(nn[0], air_name);

@@ -309,9 +309,6 @@ pub fn decompress_zlib(data: &[u8]) -> Result<(Vec<u8>, usize), SerializationErr
             ));
         }
     }
-    if std::env::var("DBG_DECOMP").is_ok() {
-        eprintln!("DBG decompress_zlib in={} out={} datalen={}", decompressor.total_in(), out.len(), data.len());
-    }
     Ok((out, decompressor.total_in() as usize))
 }
 

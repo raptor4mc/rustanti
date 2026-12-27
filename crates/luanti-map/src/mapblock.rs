@@ -267,8 +267,8 @@ impl MapBlock {
         };
         // We start with nodecount nodes, because in the vast majority of the
         // cases a block is created just before it is de-serialized or
-        // generated. (Upstream starts as a monoblock.)
-        b.reallocate(1, MapNode::from_content(CONTENT_IGNORE));
+        // generated.
+        b.reallocate(Self::NODECOUNT, MapNode::from_content(CONTENT_IGNORE));
         b
     }
 
@@ -800,6 +800,7 @@ impl MapBlock {
         self.expand_nodes_if_needed();
         src.copy_to(&mut self.data, data_area, V3s16::new(0, 0, 0), pos_rel, data_size);
         self.try_shrink_nodes();
+        self.m_modified = MOD_STATE_WRITE_NEEDED;
     }
 
     ////
@@ -1254,10 +1255,8 @@ impl MapBlock {
 
             // Static objects
             self.m_static_objects.de_serialize(&mut cursor)?;
-            let mut cursor = Reader::new(&is[pos + cursor.pos()..]);
 
             // Timestamp
-            eprintln!("DBG pre-static pos={} cpos={} tsbytes={:02x?}", pos, cursor.pos(), &is[pos+cursor.pos()..pos+cursor.pos()+10]);
             self.set_timestamp_no_changed_flag(cursor.read_u32()?);
             self.m_disk_timestamp = self.m_timestamp;
 
@@ -1265,8 +1264,6 @@ impl MapBlock {
 
             // Node/id mapping
             nimap.de_serialize(&mut cursor)?;
-            eprintln!("DBG after-nimap pos={} cpos={}", pos, cursor.pos());
-            let mut cursor = Reader::new(&is[pos + cursor.pos()..]);
 
             // Dynamically re-set ids based on node names
             {

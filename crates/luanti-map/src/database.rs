@@ -136,8 +136,8 @@ impl DatabaseFiles {
             if let Ok(text) = std::fs::read_to_string(&self.path) {
                 for line in text.lines() {
                     if let Some(eq) = line.find('=') {
-                        let key = &line[..eq];
-                        let value = &line[eq + 1..];
+                        let key = line[..eq].trim();
+                        let value = line[eq + 1..].trim();
                         if let Some(k) = key.strip_prefix("block_") {
                             if let (Ok(k), Ok(v)) = (k.parse::<i64>(), hex_decode(value)) {
                                 self.m_database.insert(k, v);

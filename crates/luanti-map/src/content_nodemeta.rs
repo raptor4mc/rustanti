@@ -116,6 +116,8 @@ fn rename_list_zero_to(meta: &mut NodeMetadata, new_name: &str) {
 }
 
 /// `is >> temp` equivalent: skip whitespace, then read a decimal integer.
+/// Upstream leaves `temp = 0` when extraction fails (failbit set), so a
+/// missing/garbled number yields 0 rather than an error.
 fn read_text_int(is: &mut Reader<'_>) -> Result<i32, SerializationError> {
     // skip whitespace
     loop {
@@ -144,9 +146,7 @@ fn read_text_int(is: &mut Reader<'_>) -> Result<i32, SerializationError> {
             break;
         }
     }
-    digits
-        .parse::<i32>()
-        .map_err(|_| SerializationError::Serialization("invalid legacy int".into()))
+    Ok(digits.parse::<i32>().unwrap_or(0))
 }
 
 /// `content_nodemeta_deserialize_legacy_meta` — reads id + data, returns
