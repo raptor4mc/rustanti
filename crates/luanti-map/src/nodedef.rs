@@ -1544,7 +1544,11 @@ impl NodeDefManager {
         assert!(name == def.name);
 
         let mut id = CONTENT_IGNORE;
-        if self.m_name_id_mapping.get_id(name).is_none() {
+        if let Some(existing) = self.m_name_id_mapping.get_id(name) {
+            // Already registered: re-set the features on the existing id
+            // (upstream `getNameId` fills the existing id).
+            id = existing;
+        } else {
             // ignore aliases
             // Get new id
             id = self.allocate_id();
@@ -1570,10 +1574,6 @@ impl NodeDefManager {
         let (name, selection_box) = (f.name.clone(), f.selection_box.clone());
         let sel_f = f.clone();
         self.m_content_lighting_flag_cache[id as usize] = lighting;
-        eprintln!(
-            "NodeDefManager: registering content id {id}: name=\"{}\"",
-            name
-        );
 
         let mut union_box = self.m_selection_box_union;
         get_node_box_union(&selection_box, &sel_f, &mut union_box);

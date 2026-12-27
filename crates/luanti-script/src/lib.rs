@@ -65,6 +65,12 @@ impl std::fmt::Display for ScriptError {
 
 impl std::error::Error for ScriptError {}
 
+impl From<ScriptError> for mlua::Error {
+	fn from(e: ScriptError) -> Self {
+		mlua::Error::external(e)
+	}
+}
+
 impl From<mlua::Error> for ScriptError {
 	fn from(e: mlua::Error) -> Self {
 		Self::new(common::c_internal::lua_error_to_string(e))

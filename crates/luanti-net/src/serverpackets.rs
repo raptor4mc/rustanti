@@ -112,6 +112,16 @@ impl NetworkPacket {
         self.read_offset as u32
     }
 
+    /// `getRemainingNoCopy()`: bytes from the read offset to the end.
+    pub fn get_remaining_slice(&self) -> &[u8] {
+        &self.data[self.read_offset..]
+    }
+
+    /// `hasRemainingBytes()`
+    pub fn has_remaining_bytes(&self) -> bool {
+        self.read_offset < self.data.len()
+    }
+
     fn check_read_offset(&self, from_offset: usize, field_size: usize) -> PacketResult<usize> {
         let sum = from_offset + field_size;
         if sum > self.data.len() {

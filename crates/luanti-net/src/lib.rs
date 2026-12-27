@@ -17,6 +17,7 @@
 
 pub mod connection;
 pub mod mtp;
+pub mod serverhandler;
 pub mod serverpackets;
 pub mod socket;
 

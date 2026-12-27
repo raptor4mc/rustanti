@@ -274,3 +274,29 @@ impl Div<V2f> for V2f {
         V2::new(self.x / o.x, self.y / o.y)
     }
 }
+
+impl V3<f32> {
+    /// `getDistanceFrom`
+    pub fn get_distance_from(&self, other: &Self) -> f32 {
+        let d = *self - *other;
+        (d.x * d.x + d.y * d.y + d.z * d.z).sqrt()
+    }
+    /// `getDistanceFromSQ`
+    pub fn get_distance_from_sq(&self, other: &Self) -> f32 {
+        let d = *self - *other;
+        d.x * d.x + d.y * d.y + d.z * d.z
+    }
+    /// `getLength`
+    pub fn length(&self) -> f32 {
+        (self.x * self.x + self.y * self.y + self.z * self.z).sqrt()
+    }
+    /// `getInterpolated`
+    pub fn get_interpolated(&self, other: &Self, d: f64) -> Self {
+        let inv = 1.0 - d as f32;
+        V3f::new(
+            other.x * inv + self.x * d as f32,
+            other.y * inv + self.y * d as f32,
+            other.z * inv + self.z * d as f32,
+        )
+    }
+}

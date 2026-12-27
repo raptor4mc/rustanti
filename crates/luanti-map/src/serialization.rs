@@ -85,6 +85,16 @@ impl<'a> Reader<'a> {
     pub fn read_s32(&mut self) -> Result<i32, SerializationError> {
         Ok(be::read_s32(self.take(4)?))
     }
+    /// `readS8`
+    pub fn read_s8(&mut self) -> Result<i8, SerializationError> {
+        Ok(be::read_u8(self.take(1)?) as i8)
+    }
+    /// `readV2S16`
+    pub fn read_v2s16(&mut self) -> Result<crate::irr_math::V2<i16>, SerializationError> {
+        let x = self.read_s16()?;
+        let y = self.read_s16()?;
+        Ok(crate::irr_math::V2::new(x, y))
+    }
     pub fn read_f32(&mut self) -> Result<f32, SerializationError> {
         Ok(be::read_f32(self.take(4)?))
     }
@@ -155,6 +165,15 @@ impl Writer {
         let mut b = [0u8; 2];
         be::write_s16(&mut b, v);
         self.buf.extend_from_slice(&b);
+    }
+    /// `writeS8`
+    pub fn write_s8(&mut self, v: i8) {
+        self.buf.push(v as u8);
+    }
+    /// `writeV2S16`
+    pub fn write_v2s16(&mut self, v: crate::irr_math::V2<i16>) {
+        self.write_s16(v.x);
+        self.write_s16(v.y);
     }
     pub fn write_s32(&mut self, v: i32) {
         let mut b = [0u8; 4];

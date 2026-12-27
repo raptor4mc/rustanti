@@ -24,13 +24,6 @@ pub struct LogLine {
 	pub message: String,
 }
 
-/// A recorded raw item registration (`core.register_item_raw`).
-#[derive(Debug, Clone)]
-pub struct RawItemRegistration {
-	pub name: String,
-	pub definition: Value,
-}
-
 /// Minimal settings store mirroring the engine's `Settings` surface used by
 /// builtin (`settings:get`, `settings:get_bool(key, default)`), with
 /// `minetest.conf` parsing (comment lines, `key = value`).
@@ -109,14 +102,29 @@ pub struct ScriptApiBase {
 	settings: Rc<RefCell<Settings>>,
 	log: Rc<RefCell<Vec<LogLine>>>,
 	registry: Rc<RefCell<CallbackRegistry>>,
-	raw_items: Rc<RefCell<Vec<RawItemRegistration>>>,
-	aliases: Rc<RefCell<HashMap<String, String>>>,
+	content: crate::cpp_api::l_item::ContentRegistriesHandle,
 }
 
 impl ScriptApiBase {
 	/// Create the engine: fresh Lua state with the deterministic clock and
-	/// the minimal `core.*` stub surface installed.
+	/// the minimal `core.*` stub surface installed, backed by the default
+	/// real registries ([`crate::cpp_api::l_item::ServerRegistries`]).
 	pub fn new(builtin_path: impl Into<PathBuf>, world_path: impl Into<PathBuf>) -> ScriptResult<Self> {
+		Self::new_with_registries(
+			builtin_path,
+			world_path,
+			Rc::new(RefCell::new(crate::cpp_api::l_item::ServerRegistries::default())),
+		)
+	}
+
+	/// Like [`Self::new`], but backed by a caller-provided
+	/// [`crate::cpp_api::l_item::ContentRegistries`] implementation (used by
+	/// tests that record registrations instead of holding real managers).
+	pub fn new_with_registries(
+		builtin_path: impl Into<PathBuf>,
+		world_path: impl Into<PathBuf>,
+		registries: crate::cpp_api::l_item::ContentRegistriesHandle,
+	) -> ScriptResult<Self> {
 		// SAFETY: we deliberately load the full standard library, including
 		// `debug` and `package`, because upstream builtin scripts require
 		// them (`strict.lua` uses `debug.getinfo`, `init.lua` uses `dofile`,
@@ -135,8 +143,7 @@ impl ScriptApiBase {
 			settings: Rc::new(RefCell::new(Settings::default())),
 			log: Rc::new(RefCell::new(Vec::new())),
 			registry: Rc::new(RefCell::new(CallbackRegistry::default())),
-			raw_items: Rc::new(RefCell::new(Vec::new())),
-			aliases: Rc::new(RefCell::new(HashMap::new())),
+			content: registries,
 		};
 		base.install_core_stubs()?;
 		base.install_deterministic_os_time()?;
@@ -178,12 +185,10 @@ impl ScriptApiBase {
 		self.registry.clone()
 	}
 
-	pub fn raw_items(&self) -> Vec<RawItemRegistration> {
-		self.raw_items.borrow().clone()
-	}
-
-	pub fn aliases(&self) -> HashMap<String, String> {
-		self.aliases.borrow().clone()
+	/// The content registries backing `core.register_item_raw` &
+	/// friends (`getWritableItemDefManager()` + node/craft managers).
+	pub fn content_registries(&self) -> crate::cpp_api::l_item::ContentRegistriesHandle {
+		self.content.clone()
 	}
 
 	/// Log one line (used by `core.log` and from Rust-side code).
@@ -334,36 +339,9 @@ impl ScriptApiBase {
 			Ok(t)
 		})?)?;
 
-		// -- raw item/alias registration (recorded, not applied) ------------
-		let raw_items = self.raw_items.clone();
-		core.set(
-			"register_item_raw",
-			lua.create_function(move |_, (name, def): (Value, Value)| {
-				raw_items.borrow_mut().push(RawItemRegistration {
-					name: name_to_string(&name),
-					definition: def,
-				});
-				Ok(())
-			})?,
-		)?;
-		let raw_items2 = self.raw_items.clone();
-		core.set(
-			"unregister_item_raw",
-			lua.create_function(move |_, name: Value| {
-				raw_items2.borrow_mut().retain(|r| r.name != name_to_string(&name));
-				Ok(())
-			})?,
-		)?;
-		let aliases = self.aliases.clone();
-		core.set(
-			"register_alias_raw",
-			lua.create_function(move |_, (name, target): (Value, Value)| {
-				aliases
-					.borrow_mut()
-					.insert(name_to_string(&name), name_to_string(&target));
-				Ok(())
-			})?,
-		)?;
+		// -- item / node / craft registration (real conversion) -------------
+		crate::cpp_api::l_item::install(lua, &core, &self.content)?;
+		crate::cpp_api::l_craft::install(lua, &core, &self.content)?;
 
 		// -- generic register_* recorder ------------------------------------
 		// For any `core.register_<event>` that the builtin Lua does not
