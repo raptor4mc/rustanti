@@ -23,6 +23,9 @@
 
 pub mod config;
 pub mod server;
+pub mod chatcommands;
+pub mod interact;
+pub mod lua_api;
 
 // Client-session layer (upstream src/server/clientiface.{h,cpp}) and the
 // player-management layer (emergePlayer / StageTwoClientInit / send /
@@ -32,5 +35,16 @@ pub mod server;
 // full-fidelity port for reuse and test coverage.
 pub mod clientiface;
 pub mod player;
+
+/// Block streaming: per-client send bookkeeping (`GetNextBlocks` /
+/// `SentBlock` / `GotBlock`) + `Server::SendBlocks` + the emerge-queue
+/// bridge (`src/server/clientiface.cpp` block-send slice +
+/// `src/server.cpp` SendBlock*, wave 8b).
+pub mod emerge_client;
+
+/// Inventory sync: `ServerInventoryManager` + `IMoveAction` /
+/// `IDropAction` / `ICraftAction` application (`src/server/
+/// serverinventorymgr.{h,cpp}`, `src/inventorymanager.cpp`, wave 8b).
+pub mod player_inventory;
 
 pub use server::{Server, ServerError};
