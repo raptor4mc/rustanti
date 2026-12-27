@@ -3,7 +3,6 @@ name = "luanti-irr"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "1:1 Rust port of the Irrlicht core math subset used by Luanti (upstream: luanti-master/irr/include)"
 
 [lints]
 workspace = true
