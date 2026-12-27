@@ -1255,6 +1255,7 @@ pub struct Aabb3s16 {
 
 /// The manager is first filled with registered nodes, then as the game
 /// begins, functions only get `const` pointers to it.
+#[derive(Debug)]
 pub struct NodeDefManager {
     /// Features indexed by ID.
     m_content_features: Vec<ContentFeatures>,

@@ -4,11 +4,13 @@
 //! by a later wave):
 //! * players / PlayerSAO / player & auth databases (remoteplayer wave) —
 //!   `step()` uses a caller-maintained list of active player block positions
-//! * ActiveBlockModifiers (ABM) / LoadingBlockModifierDef (LBM) —
-//!   `src/server/blockmodifier.h` is not ported
 //! * `collisionMoveSimple` (physical entity collisions), raycast selection,
 //!   metrics backend, `Settings` (a minimal `env_meta.txt` reader/writer is
 //!   implemented instead), PostgreSQL/LevelDB backends.
+//!
+//! ABMs and LBMs (upstream `src/server/blockmodifier.{h,cpp}`) are ported in
+//! [`crate::blockmodifier`] and wired into `step()` (ABMs) and
+//! `activate_block()` (LBMs) above.
 
 // Luanti
 // SPDX-License-Identifier: LGPL-2.1-or-later
@@ -20,6 +22,9 @@ use std::rc::Rc;
 
 use crate::activeobject::{ActiveObjectMessage, ActiveObjectType};
 use crate::activeobjectmgr::ActiveObjectMgr;
+use crate::blockmodifier::{
+    AbmHandler, AbmWithState, ActiveBlockModifier, LbmManager, ModEffector,
+};
 use crate::irr_math::{V3f, V3s16};
 use crate::luaentity_sao::LuaEntitySao;
 use crate::map::Map;
@@ -194,7 +199,6 @@ pub struct ServerEnvironment {
 
     // Settings caches (upstream g_settings); constructor takes the values
     m_cache_active_block_mgmt_interval: f32,
-    #[allow(dead_code)] // ABM/LBM handling is a later wave
     m_cache_abm_interval: f32,
     m_cache_nodetimer_interval: f32,
     // Environment base class state (upstream src/environment.h)
@@ -210,6 +214,16 @@ pub struct ServerEnvironment {
 
     // Active player block positions (players wave replaces this)
     m_active_player_positions: Vec<V3s16>,
+
+    /// upstream `m_added_objects` — counter of objects added by ABM triggers
+    /// during one ABM pass; reset per block by `ABMHandler::apply`.
+    pub m_added_objects: u32,
+    /// upstream `m_abms` — registered ABMs with their randomized timers.
+    m_abms: Vec<AbmWithState>,
+    /// ABM interval accumulator (upstream `m_abm_timer`).
+    m_abm_timer: f32,
+    /// `ModEffector` facade around the LBM manager.
+    m_mod_effector: ModEffector,
 }
 
 impl ServerEnvironment {
@@ -252,6 +266,10 @@ impl ServerEnvironment {
             m_particle_spawners_id_last_used: 0,
             m_particle_spawner_attachments: HashMap::new(),
             m_active_player_positions: Vec::new(),
+            m_added_objects: 0,
+            m_abms: Vec::new(),
+            m_abm_timer: 0.0,
+            m_mod_effector: ModEffector::default(),
         }
     }
 
@@ -535,8 +553,18 @@ impl ServerEnvironment {
         {Active,Loading}BlockModifiers
     */
 
-    /// ABMs are not ported (blockmodifier wave); kept for API parity.
-    pub fn add_active_block_modifier(&mut self, _abm: ()) {}
+    /// `ServerEnvironment::addActiveBlockModifier`
+    pub fn add_active_block_modifier(
+        &mut self,
+        abm: Rc<RefCell<dyn ActiveBlockModifier>>,
+    ) {
+        self.m_abms.push(AbmWithState::new(abm));
+    }
+
+    /// `LBMManager` access (via the `ModEffector` facade).
+    pub fn lbm_manager(&mut self) -> &mut LbmManager {
+        &mut self.m_mod_effector.lbm_mgr
+    }
 
     /*
         Other stuff
@@ -810,7 +838,32 @@ impl ServerEnvironment {
             }
         }
 
-        // (ABM handling not ported — see module docs)
+        /*
+            Mess around in active blocks — ABMs
+        */
+        self.m_abm_timer += dtime;
+        if self.m_abm_timer >= self.m_cache_abm_interval {
+            self.m_abm_timer -= self.m_cache_abm_interval;
+            let dtime_s = self.m_cache_abm_interval;
+
+            let mut blocks_scanned = 0i32;
+            let mut abms_run = 0i32;
+            let mut blocks_cached = 0i32;
+            let mut abms: Vec<AbmWithState> = std::mem::take(&mut self.m_abms);
+            let gd = Rc::clone(self.m_map.gamedef());
+            let handler = AbmHandler::new(&mut abms, dtime_s, &gd, true);
+            self.m_abms = abms;
+
+            let positions: Vec<V3s16> = self.m_active_blocks.m_abm_list.iter().copied().collect();
+            for p in positions {
+                if self.m_map.get_block_no_create_no_ex(p).is_none() {
+                    continue;
+                }
+                handler.apply(self, p, &mut blocks_scanned, &mut abms_run, &mut blocks_cached);
+            }
+        }
+
+        // (ABM handling wired above — see blockmodifier.rs)
 
         /*
             Step script environment (run global on_step())
@@ -1264,7 +1317,22 @@ impl ServerEnvironment {
         // Activate stored objects
         self.activate_objects(blockpos, dtime_s);
 
-        // (LBMs are not ported — see module docs)
+        // Run LBMs. The block was stamped with its deactivation time (see
+        // step(), blocks_removed handler), so all LBMs introduced after that
+        // stamp are drained here ("queued LBM" processing).
+        {
+            let stamp = self
+                .m_map
+                .get_block_no_create_no_ex(blockpos)
+                .map(|b| b.get_timestamp())
+                .unwrap_or(BLOCK_TIMESTAMP_UNDEFINED);
+            let stamp = if stamp == BLOCK_TIMESTAMP_UNDEFINED { 0 } else { stamp };
+            let mut effector = std::mem::take(&mut self.m_mod_effector);
+            effector
+                .lbm_mgr
+                .apply_lbms(self, blockpos, stamp, dtime_s as f32);
+            self.m_mod_effector = effector;
+        }
 
         // Run node timers
         if let Some(block) = self.m_map.get_block_no_create_no_ex(blockpos) {

@@ -9,6 +9,7 @@ use std::collections::HashMap;
 pub type IdToNameMap = HashMap<u16, String>;
 pub type NameToIdMap = HashMap<String, u16>;
 
+#[derive(Debug)]
 pub struct NameIdMapping {
     id_to_name: IdToNameMap,
     name_to_id: NameToIdMap,

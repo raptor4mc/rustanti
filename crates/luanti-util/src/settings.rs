@@ -683,6 +683,15 @@ impl Settings {
         true
     }
 
+    /// Copies one entry (string or group) from `src` into this object.
+    /// Returns false if `src` has no such entry or the name is invalid.
+    pub fn copy_entry_from(&mut self, name: &str, src: &Settings) -> bool {
+        match src.m_settings.get(name) {
+            Some(entry) => self.set_entry_raw(name, entry.clone()),
+            None => false,
+        }
+    }
+
     pub fn set(&mut self, name: &str, value: &str) -> bool {
         self.set_entry_raw(
             name,
@@ -801,7 +810,15 @@ impl Settings {
         // upstream: forwards to the SL_DEFAULTS layer
         let def = Self::get_layer(SettingsLayer::Defaults);
         match def {
-            Some(layer) => layer.borrow_mut().set(name, value),
+            Some(layer) => {
+                // If this Settings object IS the defaults layer, set locally
+                // (avoids double-borrow; upstream would call set on itself).
+                if self.m_settingslayer == SettingsLayer::Defaults as i32 {
+                    self.set(name, value)
+                } else {
+                    layer.borrow_mut().set(name, value)
+                }
+            }
             None => false,
         }
     }

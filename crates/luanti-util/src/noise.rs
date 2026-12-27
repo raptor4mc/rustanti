@@ -498,6 +498,7 @@ pub fn ease_curve(t: f32) -> f32 {
 }
 
 /// Upstream Noise class. The buffers are owned by the struct.
+#[derive(Debug, Clone)]
 pub struct Noise {
     pub np: NoiseParams,
     pub seed: i32,
