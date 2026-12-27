@@ -36,14 +36,14 @@ Box: 2 cores / 7 GB — builds are slow; stagger verification, never build in pa
 
 | Wave | Modules | Status |
 |---|---|---|
-| 1 | luanti-irr; luanti-util; luanti-map core (mapnode/voxel/nodedef/metadata/timers/staticobject/pointabilities); luanti-map items (itemdef/inventory/craftdef/tool) | **running** (deleg_69cc945e) |
-| 2 | mapblock/mapsector/map + database backends (files/sqlite, MapDatabase), network connection/MTP + serverpackets, itemgroup/sound, test ports tail | queued |
-| 3 | serverenvironment + active objects (unit_sao/luaentity_sao/server_activeobject), emerge/activation lifecycle, rollback, ban, auth DB | queued |
-| 4 | mapgen family (v5/v6/v7/valleys/fractal, mg_ore, mg_decoration, mg_biome/biomegen, cavegen, treegen, dungeongen, schematic, blockmodifier/ABM/LBM, voxalgo) | queued |
-| 5 | luanti-script: builtin boot, env API, item/craft Lua surface, inventory API, chat/privs/auth handlers, async engine, l_server surface | queued |
-| 6 | net depth: serverpackethandler dispatch, clientpackets parse side, chat wire, SRP login handshake assembly, remoteplayer serialization | queued |
-| 7 | server core assembly (Server struct, mods, itemdef registration, shutdown state machine), game bootstrap integration tests | queued |
-| 8 | render (Vulkan/ash compile-only), formspec parser (in luanti-util), client-side prep (content_mapblock mesh data) | queued |
+| 1 | luanti-irr; luanti-util; luanti-map core (mapnode/voxel/nodedef/metadata/timers/staticobject/pointabilities); luanti-map items (itemdef/inventory/craftdef/tool) | ✅ done — 123 tests |
+| 2 | mapblock/mapsector/map + database backends (files/sqlite, MapDatabase), network connection/MTP + serverpackets, itemgroup/sound, test ports tail | ✅ done — 185 tests |
+| 3 | BE wire arbitration; serverenvironment + SAO stack; Lua content surface (register_node/item/craft); server packet handlers (TOSERVER_*) | ✅ done — 271 tests |
+| 4 | mapgen family (base/v5/v6 caves+trees/v7/biomes/valleys/fractal/singlenode, mg_ore, mg_decoration, schematic, blockmodifier/ABM/LBM, voxalgo, emerge depth, dungeongen, remoteplayer+player DB, auth DB) | **running** (deleg_9f5f72a2, 6 agents) |
+| 5 | luanti-script: env API, inventory/item Lua surface depth, chat/privs/auth handlers, async engine, l_server surface | queued |
+| 6 | net depth: clientpackets parse side, SRP handshake assembly, chat wire depth | queued |
+| 7 | server core assembly (Server struct, mods, itemdef registration, storage, shutdown state machine), game bootstrap integration tests → first launchable binary | queued |
+| 8 | render (Vulkan default + OpenGL fallback via RenderBackend trait), formspec parser (in luanti-util), client-side prep (content_mapblock mesh data) | queued |
 
 ## Quirk catalog (must preserve)
 
