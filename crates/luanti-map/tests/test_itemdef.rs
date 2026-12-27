@@ -37,7 +37,7 @@ fn test_itemdef_wire_v6_default_pv44() {
 	let def = ItemDefinition::default();
 	let data = serialize(&def, 44);
 
-	let f1 = |x: f32| x.to_le_bytes();
+	let f1 = |x: f32| x.to_be_bytes();
 	let expected: Vec<u8> = [
 		&[0x06u8][..],           // version 6
 		&[0x00],                 // type = ITEM_NONE
@@ -46,7 +46,7 @@ fn test_itemdef_wire_v6_default_pv44() {
 		&[0x00, 0x00],           // inventory_image ""
 		&[0x00, 0x00],           // wield_image ""
 		&f1(1.0), &f1(1.0), &f1(1.0), // wield_scale v3f32
-		&[0x63, 0x00],           // stack_max = 99 (s16 LE)
+		&[0x00, 0x63],           // stack_max = 99 (s16 BE)
 		&[0x00],                 // usable = false
 		&[0x00],                 // liquids_pointable = false
 		&[0x00, 0x00],           // tool_capabilities (empty string16)
@@ -58,7 +58,7 @@ fn test_itemdef_wire_v6_default_pv44() {
 		&f1(1.0), &f1(1.0), &f1(0.0),
 		&f1(-1.0),               // range = -1
 		&[0x00, 0x00],           // palette_image ""
-		&[0xff, 0xff, 0xff, 0xff], // color ARGB8 (writeU32 LE)
+		&[0xff, 0xff, 0xff, 0xff], // color ARGB8 (writeU32 BE)
 		&[0x00, 0x00],           // inventory_overlay ""
 		&[0x00, 0x00],           // wield_overlay ""
 		&[0x00, 0x00],           // short_description ""
@@ -211,7 +211,7 @@ fn test_itemdef_wire_v6_image_animation_pv51_quirk() {
 		&[0x00],                       // type
 		&[0x00, 0x00],                 // name
 		&[0x00, 0x00],                 // description
-		&[(expected_name.len() as u16).to_le_bytes().as_slice(), expected_name.as_bytes()]
+		&[(expected_name.len() as u16).to_be_bytes().as_slice(), expected_name.as_bytes()]
 			.concat()[..],
 		&[0x00, 0x00],                 // wield_image ""
 	]
@@ -239,9 +239,9 @@ fn test_itemdef_wire_v6_image_animation_pv51_quirk() {
 	// exact animation bytes after the name string16
 	let anim = [
 		&[0x01u8][..],             // TAT_VERTICAL_FRAMES
-		&[0x01, 0x00],             // aspect_w = 1
-		&[0x02, 0x00],             // aspect_h = 2
-		&3.0f32.to_le_bytes()[..], // length
+		&[0x00, 0x01],             // aspect_w = 1 (u16 BE)
+		&[0x00, 0x02],             // aspect_h = 2 (u16 BE)
+		&3.0f32.to_be_bytes()[..], // length (f32 BE)
 	]
 	.concat();
 	assert!(data.windows(anim.len()).any(|w| w == anim));
@@ -277,21 +277,21 @@ fn test_toolcapabilities_wire_v5() {
 
 	let expected: Vec<u8> = [
 		&[0x05u8],                     // version 5 (pv >= 38)
-		&1.4f32.to_le_bytes()[..],     // full_punch_interval
-		&[0x01, 0x00],                 // max_drop_level = 1 (s16)
-		&[0x01, 0x00, 0x00, 0x00],     // groupcaps count = 1 (u32)
-		&[0x07, 0x00],                 // len("crumbly")
+		&1.4f32.to_be_bytes()[..],     // full_punch_interval (f32 BE)
+		&[0x00, 0x01],                 // max_drop_level = 1 (s16 BE)
+		&[0x00, 0x00, 0x00, 0x01],     // groupcaps count = 1 (u32 BE)
+		&[0x00, 0x07],                 // len("crumbly") (string16 BE)
 		b"crumbly".as_slice(),
-		&[0x14, 0x00],                 // uses = 20 (s16)
-		&[0x01, 0x00],                 // maxlevel = 1 (s16)
-		&[0x01, 0x00, 0x00, 0x00],     // times count = 1
-		&[0x01, 0x00],                 // level = 1 (s16)
-		&2.0f32.to_le_bytes()[..],     // time
-		&[0x01, 0x00, 0x00, 0x00],     // damage_groups count = 1
-		&[0x06, 0x00],                 // len("fleshy")
+		&[0x00, 0x14],                 // uses = 20 (s16 BE)
+		&[0x00, 0x01],                 // maxlevel = 1 (s16 BE)
+		&[0x00, 0x00, 0x00, 0x01],     // times count = 1 (u32 BE)
+		&[0x00, 0x01],                 // level = 1 (s16 BE)
+		&2.0f32.to_be_bytes()[..],     // time (f32 BE)
+		&[0x00, 0x00, 0x00, 0x01],     // damage_groups count = 1 (u32 BE)
+		&[0x00, 0x06],                 // len("fleshy") (string16 BE)
 		b"fleshy".as_slice(),
-		&[0x02, 0x00],                 // rating = 2 (s16)
-		&[0x00, 0x00],                 // punch_attack_uses = 0 (u16, pv>=38)
+		&[0x00, 0x02],                 // rating = 2 (s16 BE)
+		&[0x00, 0x00],                 // punch_attack_uses = 0 (u16 BE, pv>=38)
 	]
 	.concat();
 
@@ -325,11 +325,11 @@ fn test_wear_bar_params_wire() {
 	let expected: Vec<u8> = [
 		&[0x01u8][..],                 // version
 		&[0x01],                       // blend = linear
-		&[0x02, 0x00],                 // 2 stops
-		&0.0f32.to_le_bytes()[..],
-		&[0x00, 0x00, 0xff, 0xff],     // color 0xFFFF0000 as u32 LE
-		&0.5f32.to_le_bytes()[..],
-		&[0x00, 0xff, 0x00, 0xff],
+		&[0x00, 0x02],                 // 2 stops (u16 BE)
+		&0.0f32.to_be_bytes()[..],
+		&[0xff, 0xff, 0x00, 0x00],     // color 0xFFFF0000 as u32 BE
+		&0.5f32.to_be_bytes()[..],     // 0.5 = 0x3F000000
+		&[0xff, 0x00, 0xff, 0x00],     // color 0xFF00FF00 as u32 BE
 	]
 	.concat();
 	assert_eq!(data, expected);
@@ -347,7 +347,7 @@ fn test_wear_bar_params_wire() {
 	// invalid: key out of range
 	let mut bad = Vec::new();
 	bad.extend_from_slice(&[1u8, 0, 1, 0]);
-	bad.extend_from_slice(&1.5f32.to_le_bytes());
+	bad.extend_from_slice(&1.5f32.to_be_bytes());
 	bad.extend_from_slice(&[0xff, 0, 0, 0]);
 	let mut is = Reader::new(&bad);
 	assert!(WearBarParams::de_serialize(&mut is).is_err());
@@ -369,8 +369,8 @@ fn test_itemdef_manager_wire_roundtrip() {
 	luanti_map::itemdef::ItemDefManagerLike::serialize(&mgr, &mut os, 44);
 	let data = os.into_inner();
 
-	// header: version 0, count 4 builtins + 1 = 5 (u16 LE)
-	assert_eq!(&data[..3], &[0x00, 0x05, 0x00][..]);
+	// header: version 0, count 4 builtins + 1 = 5 (u16 BE)
+	assert_eq!(&data[..3], &[0x00, 0x00, 0x05][..]);
 
 	let mut is = Reader::new(&data);
 	let mut back = ItemDefManager::new();

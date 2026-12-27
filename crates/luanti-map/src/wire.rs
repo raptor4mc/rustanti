@@ -57,11 +57,11 @@ impl Writer {
 	}
 
 	pub fn u16(&mut self, v: u16) {
-		self.0.extend_from_slice(&v.to_le_bytes());
+		self.0.extend_from_slice(&v.to_be_bytes());
 	}
 
 	pub fn u32(&mut self, v: u32) {
-		self.0.extend_from_slice(&v.to_le_bytes());
+		self.0.extend_from_slice(&v.to_be_bytes());
 	}
 
 	pub fn s16(&mut self, v: i16) {
@@ -69,7 +69,7 @@ impl Writer {
 	}
 
 	pub fn f32(&mut self, v: f32) {
-		self.0.extend_from_slice(&v.to_le_bytes());
+		self.0.extend_from_slice(&v.to_be_bytes());
 	}
 
 	/// serializeString16 over raw bytes.
@@ -85,7 +85,7 @@ impl Writer {
 		self.raw(bytes);
 	}
 
-	/// writeARGB8: SColor packed ARGB value as u32 LE.
+	/// writeARGB8: SColor packed ARGB value as u32 (big-endian, writeU32).
 	pub fn argb8(&mut self, color: luanti_irr::SColor) {
 		self.u32(color.color);
 	}
@@ -135,12 +135,12 @@ impl<'a> Reader<'a> {
 
 	pub fn u16(&mut self) -> Result<u16> {
 		let b = self.take(2)?;
-		Ok(u16::from_le_bytes([b[0], b[1]]))
+		Ok(u16::from_be_bytes([b[0], b[1]]))
 	}
 
 	pub fn u32(&mut self) -> Result<u32> {
 		let b = self.take(4)?;
-		Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+		Ok(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
 	}
 
 	pub fn s16(&mut self) -> Result<i16> {
@@ -149,7 +149,7 @@ impl<'a> Reader<'a> {
 
 	pub fn f32(&mut self) -> Result<f32> {
 		let b = self.take(4)?;
-		Ok(f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+		Ok(f32::from_be_bytes([b[0], b[1], b[2], b[3]]))
 	}
 
 	pub fn string16(&mut self) -> Result<String> {
