@@ -786,7 +786,7 @@ impl<T: Transport> Connection<T> {
 
         let mut peer = UdpPeer::new(peer_id_new, *sender);
         for channel in &mut peer.channels {
-            channel.set_window_size(START_RELIABLE_WINDOW_SIZE as u32);
+            channel.set_window_size(START_RELIABLE_WINDOW_SIZE as i32);
         }
         self.peers.push(peer);
 
@@ -815,7 +815,7 @@ impl<T: Transport> Connection<T> {
         }
         let mut peer = UdpPeer::new(PEER_ID_SERVER, address);
         for channel in &mut peer.channels {
-            channel.set_window_size(START_RELIABLE_WINDOW_SIZE as u32);
+            channel.set_window_size(START_RELIABLE_WINDOW_SIZE as i32);
         }
         peer.set_fully_open();
         let id = peer.id;

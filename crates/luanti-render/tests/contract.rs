@@ -9,6 +9,7 @@
 //! harness on a GPU machine).
 
 #![cfg(test)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use luanti_render::backend::{
     BufferDesc, BufferUsage, ClearColor, PipelineDesc, RenderBackend, RenderError,

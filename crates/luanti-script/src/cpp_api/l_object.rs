@@ -431,6 +431,19 @@ pub fn make_ref(lua: &mlua::Lua, store: &ObjectStore, id: u16) -> mlua::Result<m
         })?,
     )?;
 
+    // get_inventory: the player's inventory lives in the engine host's
+    // player registry (not the script-side ServerInventoryMgr), so the
+    // InvRef surface cannot resolve it yet — return nil like an unknown
+    // location (builtin `handle_node_drops` then falls back to
+    // `core.add_item`, which the host records). Documented gap.
+    {
+        let get: mlua::Function = lua
+            .load("return nil")
+            .set_name("=objectref_get_inventory")
+            .into_function()?;
+        methods.raw_set("get_inventory", get)?;
+    }
+
     // get_luaentity: the per-object luaentity table installed by
     // luaentity_Add (`_G.__luanti_entity_instances[id]`); players/unknown
     // ids return nothing (reads as nil).

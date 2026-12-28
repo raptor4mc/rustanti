@@ -244,6 +244,10 @@ impl EnvScriptIface for EnvBridge {
 #[derive(Default, Clone)]
 pub struct ScriptBridge {
     pub recorded: std::cell::RefCell<Vec<String>>,
+    /// Lua callback errors are surfaced here (upstream: `ModError` /
+    /// `scriptError` logging through the server error stream); the server
+    /// drains them into its warning list each step.
+    pub warnings: Rc<std::cell::RefCell<Vec<String>>>,
     pub ctx: Rc<RefCell<Option<ScriptCtx>>>,
 }
 
@@ -254,6 +258,14 @@ pub struct ScriptCtx {
     pub lua: mlua::Lua,
     /// The ObjectRef backing map shared with every ref table.
     pub store: luanti_script::cpp_api::l_object::ObjectStore,
+}
+
+impl ScriptBridge {
+    /// Surface a Lua callback error (upstream: `scriptError` logging); the
+    /// server drains these into its warning list each step.
+    fn warn_lua(&self, message: &str) {
+        self.warnings.borrow_mut().push(message.to_string());
+    }
 }
 
 impl ScriptCtx {
@@ -369,7 +381,9 @@ impl luanti_map::serveractiveobject::ServerEnvironmentScript for ScriptBridge {
             staticdata.to_string(),
             dtime_s as f64,
         ));
-        let _ = res;
+        if let Err(e) = res {
+            self.warn_lua(&format!("luaentity on_activate callback failed: {e}"));
+        }
     }
 
     /// `luaentity_GetStaticdata`: `entity:get_staticdata()`.
@@ -398,7 +412,9 @@ impl luanti_map::serveractiveobject::ServerEnvironmentScript for ScriptBridge {
             let ref_value = ctx.object_ref(id);
             let res: mlua::Result<()> =
                 cb.call((mlua::Value::Table(inst), ref_value, dtime as f64));
-            let _ = res;
+            if let Err(e) = res {
+                self.warn_lua(&format!("luaentity on_step callback failed: {e}"));
+            }
         }
         false
     }
@@ -439,7 +455,13 @@ impl luanti_map::serveractiveobject::ServerEnvironmentScript for ScriptBridge {
             mlua::Value::Table(dir_t),
             damage,
         ));
-        ret.unwrap_or(false)
+        match ret {
+            Ok(v) => v,
+            Err(e) => {
+                self.warn_lua(&format!("luaentity on_punch callback failed: {e}"));
+                false
+            }
+        }
     }
 
     /// `luaentity_Rightclick`: `entity:on_rightclick(clicker)`.
@@ -450,7 +472,9 @@ impl luanti_map::serveractiveobject::ServerEnvironmentScript for ScriptBridge {
         let Some(cb) = cb else { return };
         let clicker_ref = clicker.map(|c| ctx.object_ref(c)).unwrap_or(mlua::Value::Nil);
         let res: mlua::Result<()> = cb.call((mlua::Value::Table(inst), clicker_ref));
-        let _ = res;
+        if let Err(e) = res {
+            self.warn_lua(&format!("luaentity on_rightclick callback failed: {e}"));
+        }
     }
 
     /// `luaentity_OnDeath`: `entity:on_death(killer)`.
@@ -461,7 +485,9 @@ impl luanti_map::serveractiveobject::ServerEnvironmentScript for ScriptBridge {
         let Some(cb) = cb else { return };
         let killer_ref = killer.map(|k| ctx.object_ref(k)).unwrap_or(mlua::Value::Nil);
         let res: mlua::Result<()> = cb.call((mlua::Value::Table(inst), killer_ref));
-        let _ = res;
+        if let Err(e) = res {
+            self.warn_lua(&format!("luaentity on_death callback failed: {e}"));
+        }
     }
 
     /// `luaentity_Remove`: drop the instance table and backing.
@@ -609,6 +635,9 @@ pub struct Server<T: Transport> {
     /// Script-context handle injected into the environment's
     /// [`ScriptBridge`] once the builtin state exists.
     pub script_ctx: Rc<RefCell<Option<ScriptCtx>>>,
+    /// Shared sink the script bridge records callback errors into (drained
+    /// into `warnings` each step).
+    pub script_warnings: Rc<std::cell::RefCell<Vec<String>>>,
     /// The ban manager (`Server::m_banmanager`, `ipban.txt`).
     pub ban: Rc<RefCell<luanti_map::ban::BanManager>>,
     /// `PlayerSAO::m_time_from_last_punch` slice: seconds since the last
@@ -617,6 +646,9 @@ pub struct Server<T: Transport> {
     /// Applied ObjectRef events (set_hp / velocity / wielded writes) for
     /// tests and logging.
     pub ref_events: Vec<(u16, String)>,
+    /// The env-registered `PlayerSAO` per peer (active object id == peer
+    /// id); Lua refs write through these (upstream the ref holds the SAO).
+    pub player_saos: HashMap<u16, Rc<RefCell<crate::player::PlayerSaoObject>>>,
 }
 
 /// `ItemStack::getItemString` (inventory.cpp): `name [count [wear]]`,
@@ -657,6 +689,7 @@ impl<T: Transport> Server<T> {
         // Lua state exists below) and the ban manager (`Server::m_banmanager`).
         let objects = Rc::new(RefCell::new(std::collections::BTreeMap::new()));
         let script_ctx: Rc<RefCell<Option<ScriptCtx>>> = Rc::new(RefCell::new(None));
+        let script_warnings: Rc<std::cell::RefCell<Vec<String>>> = Rc::default();
         let ban_path = world.join("ipban.txt");
         let ban = Rc::new(RefCell::new(luanti_map::ban::BanManager::new(
             &ban_path.to_string_lossy(),
@@ -672,6 +705,7 @@ impl<T: Transport> Server<T> {
             map,
             Box::new(ScriptBridge {
                 recorded: RefCell::default(),
+                warnings: script_warnings.clone(),
                 ctx: script_ctx.clone(),
             }),
             active_block_mgmt,
@@ -705,6 +739,10 @@ impl<T: Transport> Server<T> {
             ban: ban.clone(),
             players_info: RefCell::new(HashMap::new()),
             kick_requests: RefCell::new(Vec::new()),
+            singleplayer: settings
+                .get_no_ex("singleplayer")
+                .map(|s| s == "true" || s == "1")
+                .unwrap_or(false),
         }));
 
         // Script engine.
@@ -835,9 +873,11 @@ impl<T: Transport> Server<T> {
             wield_index: HashMap::new(),
             objects,
             script_ctx: script_ctx.clone(),
+            script_warnings: script_warnings.clone(),
             ban,
             time_from_last_punch: HashMap::new(),
             ref_events: Vec::new(),
+            player_saos: HashMap::new(),
             clients_ready: Vec::new(),
             media_unknown_requests: Vec::new(),
             on_joinplayer_log: Vec::new(),
@@ -902,11 +942,14 @@ impl<T: Transport> Server<T> {
             std::mem::take(&mut self.bridge.borrow_mut().kick_requests.borrow_mut());
         for (peer, _addr) in kicks {
             if self.clients.contains_key(&peer) {
+                // `denyIfBanned` supplies the upstream ban message ("Your IP
+                // is banned. Banned name was <name>") for the kicked peer.
+                let ban_msg = self.deny_if_banned(peer);
                 let _ = luanti_net::serverhandler::deny_access(
                     self,
                     peer,
                     luanti_net::serverhandler::AccessDeniedCode::CustomString,
-                    None,
+                    ban_msg.as_deref(),
                 );
             }
         }
@@ -979,6 +1022,13 @@ impl<T: Transport> Server<T> {
                     }
                 }
             }
+        }
+
+        // Surface script callback errors recorded by the bridge (upstream:
+        // scriptError() logs through the server error stream).
+        let script_warnings = std::mem::take(&mut *self.script_warnings.borrow_mut());
+        for w in script_warnings {
+            self.warn(&w);
         }
 
         // Async jobs.
@@ -1112,6 +1162,10 @@ impl<T: Transport> Server<T> {
     /// object id (= peer id) on success.
     fn sync_player_object(&self, peer_id: u16) -> Option<u16> {
         let name = self.get_player_name(peer_id)?;
+        // Upstream: an ObjectRef over a player wraps the PlayerSAO, whose
+        // id is the active-object id (not the peer id). The store is keyed
+        // by that id; the backing keeps the peer id for engine-side calls
+        // (`get_player_control`, velocity packets, kick/ban).
         let view = self.player_sao_view(peer_id)?;
         let itemstring = self
             .wielded_item(peer_id)
@@ -1143,7 +1197,13 @@ impl<T: Transport> Server<T> {
     /// `set_hp` goes through `PlayerSAO::setHPRaw` semantics; the
     /// `add_player_velocity` event maps to `Server::SendPlayerSpeed`'
     /// TOCLIENT_PLAYER_SPEED packet; wielded writes land in the inventory.
-    fn apply_object_changes(&mut self, object_id: u16) {
+    /// Public wrapper so tests (and future dispatch paths) can flush
+    /// ObjectRef writes into the player registry.
+    pub fn apply_object_changes(&mut self, peer_id: u16) {
+        self.apply_object_changes_inner(peer_id)
+    }
+
+    fn apply_object_changes_inner(&mut self, object_id: u16) {
         let events: Vec<String> = match self.objects.borrow_mut().get_mut(&object_id) {
             Some(b) => {
                 let events = std::mem::take(&mut b.events);
@@ -1157,6 +1217,14 @@ impl<T: Transport> Server<T> {
                 if let Some(hp) = hp {
                     let name = self.get_player_name(object_id);
                     if let Some(name) = name {
+                        // The env PlayerSAO copy (active object id == peer id)
+                        // and the RemotePlayer snapshot both take the write
+                        // (upstream writes straight through the SAO pointer).
+                        if let Some(rc) = self.player_saos.get(&object_id) {
+                            rc.borrow_mut()
+                                .data
+                                .set_hp_raw(hp.clamp(0, u16::MAX as i32) as u16);
+                        }
                         if let Some(player) = self.players.get_mut(&name) {
                             if let Some(sao) = player.sao.as_mut() {
                                 sao.set_hp_raw(hp.clamp(0, u16::MAX as i32) as u16);
@@ -1171,6 +1239,12 @@ impl<T: Transport> Server<T> {
                 if let Some(pos) = pos {
                     let name = self.get_player_name(object_id);
                     if let Some(name) = name {
+                        if let Some(rc) = self.player_saos.get(&object_id) {
+                            rc.borrow_mut().data.base_position =
+                                luanti_map::irr_math::V3f::new(pos[0], pos[1], pos[2]);
+                            rc.borrow_mut().common.m_base_position =
+                                luanti_map::irr_math::V3f::new(pos[0], pos[1], pos[2]);
+                        }
                         if let Some(player) = self.players.get_mut(&name) {
                             if let Some(sao) = player.sao.as_mut() {
                                 sao.set_base_position(luanti_map::irr_math::V3f::new(
@@ -1577,6 +1651,51 @@ impl<T: Transport> Server<T> {
 
     /// Player creation on successful auth (`Server::addPlayer` +
     /// `ServerEnvironment::loadPlayer`).
+    /// `ServerEnvironment::addActiveObject` for the joining player's
+    /// `PlayerSAO` (upstream `emergePlayer`): the SAO is registered on the
+    /// env's active-object stack with the peer id as its active object id
+    /// (the store/refs key on it), seeded from the persisted player state.
+    fn register_player_sao(&mut self, peer_id: u16) {
+        let Some(name) = self.get_player_name(peer_id) else {
+            return;
+        };
+        if self.player_saos.contains_key(&peer_id) {
+            return;
+        }
+        let snapshot = self.players.get(&name).and_then(|p| p.sao.clone());
+        let (start, hp) = snapshot
+            .as_ref()
+            .map(|s| {
+                (
+                    luanti_map::irr_math::V3f::new(
+                        s.base_position.x, s.base_position.y, s.base_position.z,
+                    ),
+                    s.hp,
+                )
+            })
+            .unwrap_or((luanti_map::irr_math::V3f::new(8.0, 552.0, 8.0), 1));
+        let sao = Rc::new(RefCell::new(crate::player::PlayerSaoObject::new(
+            start, &name, peer_id, false,
+        )));
+        {
+            let mut s = sao.borrow_mut();
+            s.common.m_id = peer_id;
+            if let Some(snap) = &snapshot {
+                s.data = snap.clone();
+            } else {
+                s.data.set_hp_raw(hp);
+            }
+        }
+        let id = self.env.borrow_mut().add_active_object(sao.clone());
+        if id == peer_id {
+            self.player_saos.insert(peer_id, sao);
+            // Seed the ObjectRef backing (upstream: the ref wraps the live
+            // PlayerSAO) so luaentity callbacks that receive the player's
+            // ref resolve it (`ObjectRef::get_player_name` etc.).
+            self.sync_player_object(peer_id);
+        }
+    }
+
     fn ensure_player(&mut self, name: &str) {
         if self.players.contains_key(name) {
             return;
@@ -1611,6 +1730,7 @@ impl<T: Transport> Server<T> {
                     .retain(|n| *n != client.name);
                 self.bridge.borrow_mut().players_info.borrow_mut().remove(&client.name);
                 self.objects.borrow_mut().remove(&peer_id);
+                self.player_saos.remove(&peer_id);
             }
         }
     }
@@ -2927,6 +3047,7 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
             return;
         };
         self.ensure_player(&name);
+        self.register_player_sao(peer_id);
         self.client_event(peer_id, ClientStateEvent::SetClientReady);
         self.clients_ready.push(peer_id);
 

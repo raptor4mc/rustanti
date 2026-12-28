@@ -330,6 +330,21 @@ impl ScriptApiBase {
 			Ok(())
 		})?;
 		core.set("log", log_fn)?;
+
+		// -- particle spawner stubs (ModApiParticles) ---------------------
+		// The particle system is not ported yet; the dig/place paths of
+		// builtin/game/item.lua call `core.add_particlespawner` on every
+		// player-triggered dig, so a recorded no-op keeps those paths
+		// functional (see README omissions).
+		core.set(
+			"add_particlespawner",
+			lua.create_function(move |_, _def: mlua::Value| Ok(0i64))?,
+		)?;
+		core.set(
+			"delete_particlespawner",
+			lua.create_function(move |_, _id: i64| Ok(()))?,
+		)?;
+
 		core.set(
 			"print",
 			// `core.print` exists only so builtin/init.lua can override the

@@ -466,11 +466,13 @@ impl Channel {
 
     /// `Channel::setWindowSize()`: clamped to
     /// [MIN_RELIABLE_WINDOW_SIZE, MAX_RELIABLE_WINDOW_SIZE_SEND]
-    pub(crate) fn set_window_size(&mut self, size: u32) {
+    /// Upstream takes a signed `long` and clamps — the `window_size - 10`
+    /// adjustments below legitimately undershoot the minimum.
+    pub(crate) fn set_window_size(&mut self, size: i32) {
         self.window_size = size
             .clamp(
-                MIN_RELIABLE_WINDOW_SIZE as u32,
-                MAX_RELIABLE_WINDOW_SIZE_SEND as u32,
+                MIN_RELIABLE_WINDOW_SIZE as i32,
+                MAX_RELIABLE_WINDOW_SIZE_SEND as i32,
             ) as u16;
     }
 
@@ -535,7 +537,7 @@ impl Channel {
             if packets_successful > 0 {
                 successful_to_lost_ratio = packet_loss as f32 / packets_successful as f32;
             } else if packet_loss > 0 {
-                self.set_window_size(self.window_size as u32 - 10);
+                self.set_window_size(self.window_size as i32 - 10);
                 done = true;
             }
 
@@ -544,16 +546,16 @@ impl Channel {
                     // don't even think about increasing if we didn't even
                     // use major parts of our window
                     if reasonable_amount_of_data_transmitted {
-                        self.set_window_size(self.window_size as u32 + 100);
+                        self.set_window_size(self.window_size as i32 + 100);
                     }
                 } else if successful_to_lost_ratio < 0.05 {
                     if reasonable_amount_of_data_transmitted {
-                        self.set_window_size(self.window_size as u32 + 50);
+                        self.set_window_size(self.window_size as i32 + 50);
                     }
                 } else if successful_to_lost_ratio > 0.15 {
-                    self.set_window_size(self.window_size as u32 - 100);
+                    self.set_window_size(self.window_size as i32 - 100);
                 } else if successful_to_lost_ratio > 0.1 {
-                    self.set_window_size(self.window_size as u32 - 50);
+                    self.set_window_size(self.window_size as i32 - 50);
                 }
             }
         }

@@ -153,6 +153,7 @@ mod tests {
                 ))),
                 players_info: RefCell::new(std::collections::HashMap::new()),
                 kick_requests: RefCell::new(Vec::new()),
+                singleplayer: false,
             },
         ));
         crate::lua_api::install(&base, bridge).unwrap();

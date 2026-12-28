@@ -66,6 +66,8 @@ pub struct LuaServerBridge {
     /// with the upstream deny packet (`Server::denyIfBanned` after
     /// `setIpBanned`).
     pub kick_requests: RefCell<Vec<(u16, String)>>,
+    /// `singleplayer` (upstream Server::isSingleplayer; /ban refuses).
+    pub singleplayer: bool,
 }
 
 impl LuaServerBridge {
@@ -260,6 +262,17 @@ pub fn install(base: &luanti_script::cpp_api::s_base::ScriptApiBase, bridge: Rc<
                 ban.remove(&ip_or_name.to_str()?.to_string());
                 let _ = ban.save();
                 Ok(true)
+            })?,
+        )?;
+    }
+
+    // is_singleplayer() — l_server.cpp: `getServer(L)->isSingleplayer()`.
+    {
+        let b = bridge.clone();
+        core.set(
+            "is_singleplayer",
+            lua.create_function(move |_, ()| -> mlua::Result<bool> {
+                Ok(b.borrow().singleplayer)
             })?,
         )?;
     }
