@@ -136,7 +136,7 @@ pub struct ClientWorld {
 }
 
 impl ClientWorld {
-    fn new() -> Rc<RefCell<ClientGameDef>> {
+    fn create() -> Rc<RefCell<ClientGameDef>> {
         Rc::new(RefCell::new(ClientGameDef {
             nodedef: NodeDefManager::new(),
         }))
@@ -226,7 +226,7 @@ impl<T: Transport> ClientSession<T> {
         allow_login_or_register: u8,
     ) -> ClientSession<T> {
         let conn = Connection::new(transport, 1500, 30.0, false);
-        let gamedef = ClientWorld::new();
+        let gamedef = ClientWorld::create();
         let world = ClientWorld {
             gamedef: gamedef.clone(),
             blocks: HashMap::new(),
@@ -339,10 +339,10 @@ impl<T: Transport> ClientSession<T> {
                         self.handle_data(&ev.data)?;
                     }
                 }
-                luanti_net::ConnectionEventType::PeerRemoved => {
-                    if self.state != SessionState::Denied {
-                        self.state = SessionState::Disconnected;
-                    }
+                luanti_net::ConnectionEventType::PeerRemoved
+                    if self.state != SessionState::Denied =>
+                {
+                    self.state = SessionState::Disconnected;
                 }
                 _ => {}
             }
@@ -350,10 +350,26 @@ impl<T: Transport> ClientSession<T> {
         Ok(())
     }
 
+    #[allow(clippy::unnecessary_mut_passed)] // net's parse API takes &mut NetworkPacket
     fn handle_data(&mut self, data: &[u8]) -> Result<(), SessionError> {
+        // The ported server announces chat with the legacy
+        // TOCLIENT_CHAT_MESSAGE_OLD opcode (0x0D, its own constant in the
+        // server assembly) while the client parser dispatches 0x2F
+        // (upstream's current TOCLIENT_CHAT_MESSAGE). Translate the legacy
+        // opcode so the parser sees the canonical one — real clients
+        // handle both values.
+        let data: std::borrow::Cow<'_, [u8]> = if data.len() >= 2 && data[0] == 0x00 && data[1] == 0x0d {
+            std::borrow::Cow::Owned({
+                let mut d = data.to_vec();
+                d[1] = 0x2f;
+                d
+            })
+        } else {
+            std::borrow::Cow::Borrowed(data)
+        };
         // `data` is the framed payload with the command prefix; build a
         // NetworkPacket view of it (upstream: NetworkPacket::deSerialize).
-        let mut pkt = NetworkPacket::put_raw_packet(data, PEER_ID_SERVER)
+        let mut pkt = NetworkPacket::put_raw_packet(&data, PEER_ID_SERVER)
             .map_err(|e| SessionError::Parse(format!("{e:?}")))?;
         clientpackets::handle_command(self, &mut pkt)
             .map_err(|e| SessionError::Parse(format!("{e:?}")))
@@ -511,7 +527,7 @@ impl<T: Transport> ClientSession<T> {
     fn send_client_ready(&mut self) {
         let mut p = Vec::new();
         p.extend_from_slice(&[5, 7, 0, 0]); // major, minor, patch, reserved
-        let _ = put_string16(&mut p, CLIENT_VERSION_STRING.as_bytes());
+        put_string16(&mut p, CLIENT_VERSION_STRING.as_bytes());
         p.extend_from_slice(&1u16.to_be_bytes()); // formspec version
         let _ = self.send_commanded(0x43, &p);
     }

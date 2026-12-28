@@ -125,6 +125,38 @@ Options:\n\
     );
 }
 
+/// Parse a `host:port` connection target (IPv4 literal or hostname that
+/// resolves through std; IPv6 literals in brackets). `Address::parse_string`
+/// is the wire format, not user input.
+fn parse_connect(spec: &str) -> Option<Address> {
+    let (host, port) = spec.rsplit_once(':')?;
+    let port: u16 = port.parse().ok()?;
+    let port = if port == 0 { 30000 } else { port };
+    if let Ok(bytes) = host
+        .split('.')
+        .map(|p| p.parse::<u8>())
+        .collect::<Result<Vec<u8>, _>>()
+    {
+        if bytes.len() == 4 {
+            return Some(Address::Ipv4 { address: [bytes[0], bytes[1], bytes[2], bytes[3]], port });
+        }
+    }
+    // Hostname resolution (upstream resolves via getaddrinfo).
+    let addrs: Vec<std::net::SocketAddr> =
+        std::net::ToSocketAddrs::to_socket_addrs(&(host, port)).ok()?.collect();
+    let sa = addrs.first()?;
+    match sa {
+        std::net::SocketAddr::V4(v4) => Some(Address::Ipv4 {
+            address: v4.ip().octets(),
+            port: v4.port(),
+        }),
+        std::net::SocketAddr::V6(v6) => Some(Address::Ipv6 {
+            address: v6.ip().segments(),
+            port: v6.port(),
+        }),
+    }
+}
+
 /// Load settings: `--config` file, else `minetest.conf` in the cwd when it
 /// exists; else defaults only.
 fn load_settings(path: Option<&str>) -> Settings {
@@ -229,8 +261,8 @@ fn run() -> Result<(), String> {
     let args = parse_args()?;
     let settings = load_settings(args.config_path.as_deref());
 
-    let server_addr =
-        Address::parse_string(args.connect.as_bytes()).ok_or_else(|| format!("bad --connect value: {}", args.connect))?;
+    let server_addr = parse_connect(&args.connect)
+        .ok_or_else(|| format!("bad --connect value: {} (expected host:port)", args.connect))?;
     let transport = UdpTransport::bind(Address::localhost(0))
         .map_err(|e| format!("failed to bind a local UDP socket: {e:?}"))?;
     let mut session = ClientSession::new(transport, server_addr, &args.name, &args.password, 2);

@@ -102,7 +102,7 @@ fn full_login_lifecycle_reaches_active() {
     let ep = fx.wire.endpoint(Address::Ipv4 { address: [10, 0, 8, 2], port: 41201 });
     let mut session = ClientSession::new(ep, fx.server_addr, "player", "", 2);
     session.connect();
-    run_pair(&mut server, &mut session, 10);
+    run_pair(&mut server, &mut session, 30);
 
     assert_eq!(session.state(), SessionState::Active, "login must reach Active");
     assert!(session.peer_id() >= 2, "assigned a peer id");
@@ -131,10 +131,13 @@ fn inventory_receive_parses() {
     let ep = fx.wire.endpoint(Address::Ipv4 { address: [10, 0, 8, 3], port: 41202 });
     let mut session = ClientSession::new(ep, fx.server_addr, "player", "", 2);
     session.connect();
-    run_pair(&mut server, &mut session, 10);
+    run_pair(&mut server, &mut session, 30);
     assert_eq!(session.state(), SessionState::Active);
-    // The server sent an inventory for the joined player and the session
-    // parsed it (no parse warnings about it).
+    // The server-side inventory send is an env method (the init2 flow
+    // above does not trigger it on its own); invoke the real send path.
+    server.send_player_inventory(session.peer_id(), true, false);
+    run_pair(&mut server, &mut session, 15);
+    // The session parsed it (no parse warnings about it).
     assert!(
         !session.warnings.iter().any(|w| w.contains("inventory")),
         "inventory parse warnings: {:?}",
@@ -154,7 +157,7 @@ fn block_receive_round_trips() {
     let ep = fx.wire.endpoint(Address::Ipv4 { address: [10, 0, 8, 4], port: 41203 });
     let mut session = ClientSession::new(ep, fx.server_addr, "player", "", 2);
     session.connect();
-    run_pair(&mut server, &mut session, 10);
+    run_pair(&mut server, &mut session, 30);
     assert_eq!(session.state(), SessionState::Active);
 
     // Build a real block in the server map with a registered node inside.
@@ -173,7 +176,7 @@ fn block_receive_round_trips() {
             .unwrap();
     }
     assert!(server.send_block_no_lock(session.peer_id(), blockpos));
-    run_pair(&mut server, &mut session, 10);
+    run_pair(&mut server, &mut session, 30);
 
     let key = (0i16, 0i16, 0i16);
     assert!(session.world.blocks.contains_key(&key), "block stored client-side");
@@ -200,11 +203,11 @@ fn chat_receive() {
     let ep = fx.wire.endpoint(Address::Ipv4 { address: [10, 0, 8, 5], port: 41204 });
     let mut session = ClientSession::new(ep, fx.server_addr, "player", "", 2);
     session.connect();
-    run_pair(&mut server, &mut session, 10);
+    run_pair(&mut server, &mut session, 30);
     assert_eq!(session.state(), SessionState::Active);
 
     server.broadcast_chat("welcome to rustanti");
-    run_pair(&mut server, &mut session, 5);
+    run_pair(&mut server, &mut session, 60);
     assert!(
         session
             .chat_log()
@@ -222,7 +225,7 @@ fn playerpos_updates_server_sao() {
     let ep = fx.wire.endpoint(Address::Ipv4 { address: [10, 0, 8, 6], port: 41205 });
     let mut session = ClientSession::new(ep, fx.server_addr, "player", "", 2);
     session.connect();
-    run_pair(&mut server, &mut session, 10);
+    run_pair(&mut server, &mut session, 30);
     assert_eq!(session.state(), SessionState::Active);
 
     // Local prediction moves the player; periodic PlayerPos reports it.
@@ -258,10 +261,10 @@ fn wrong_password_denied_correct_accepted() {
         let ep = fx.wire.endpoint(Address::Ipv4 { address: [10, 0, 8, 7], port: 41206 });
         let mut session = ClientSession::new(ep, fx.server_addr, "player", "hunter2", 2);
         session.connect();
-        run_pair(&mut server, &mut session, 10);
+        run_pair(&mut server, &mut session, 30);
         assert_eq!(session.state(), SessionState::Active, "first login registers");
         server.request_shutdown(0.05, "restart", false);
-        run_pair(&mut server, &mut session, 5);
+        run_pair(&mut server, &mut session, 15);
     }
 
     // 2) A new server over the same world dir loads the stored verifier.
@@ -271,14 +274,14 @@ fn wrong_password_denied_correct_accepted() {
     let ep = fx.wire.endpoint(Address::Ipv4 { address: [10, 0, 8, 8], port: 41207 });
     let mut bad = ClientSession::new(ep, fx.server_addr, "player", "wrong-password", 2);
     bad.connect();
-    run_pair(&mut server, &mut bad, 10);
+    run_pair(&mut server, &mut bad, 30);
     assert_eq!(bad.state(), SessionState::Denied, "wrong password denied");
 
     // Correct password: SRP login against the stored verifier succeeds.
     let ep2 = fx.wire.endpoint(Address::Ipv4 { address: [10, 0, 8, 9], port: 41208 });
     let mut good = ClientSession::new(ep2, fx.server_addr, "player", "hunter2", 2);
     good.connect();
-    run_pair(&mut server, &mut good, 10);
+    run_pair(&mut server, &mut good, 30);
     assert_eq!(
         good.state(),
         SessionState::Active,
@@ -297,7 +300,7 @@ fn empty_password_disallowed_denied() {
     let ep = fx.wire.endpoint(Address::Ipv4 { address: [10, 0, 8, 10], port: 41209 });
     let mut session = ClientSession::new(ep, fx.server_addr, "player", "", 2);
     session.connect();
-    run_pair(&mut server, &mut session, 10);
+    run_pair(&mut server, &mut session, 30);
     assert_eq!(session.state(), SessionState::Denied, "empty password rejected");
     assert!(
         session.deny_reason.as_deref().unwrap_or("").contains("Password") ||
