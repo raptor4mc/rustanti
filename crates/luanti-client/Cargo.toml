@@ -4,9 +4,27 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# Windowing (winit 0.30): enabled on display machines. The headless CI
+# box builds the default feature set, which links no windowing code.
+winit = ["dep:winit"]
+
 [dependencies]
 luanti-util = { path = "../luanti-util" }
 luanti-map = { path = "../luanti-map" }
+luanti-net = { path = "../luanti-net" }
+luanti-render = { path = "../luanti-render" }
+winit = { version = "0.30", optional = true }
+
+[[bin]]
+name = "rustanti-client"
+path = "src/client_main.rs"
+
+[dev-dependencies]
+# The session e2e test drives ClientSession against the real in-process
+# dedicated server over the loopback wire (dev-only, no cycle: the server
+# does not depend on this crate).
+luanti-server = { path = "../luanti-server" }
 
 [lints]
 workspace = true

@@ -32,6 +32,7 @@ pub mod headless_vulkan;
 pub mod egl;
 #[cfg(feature = "opengl")]
 pub mod opengl;
+pub mod shaders;
 pub mod spirv;
 #[cfg(feature = "vulkan")]
 pub mod vulkan;
