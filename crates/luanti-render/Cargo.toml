@@ -13,5 +13,11 @@ opengl = ["dep:glow"]
 ash = { version = "0.38", optional = true, default-features = false, features = ["loaded"] }
 glow = { version = "0.13", optional = true, default-features = false }
 
+[dev-dependencies]
+luanti-irr = { version = "0.1.0", path = "../luanti-irr" }
+luanti-map = { version = "0.1.0", path = "../luanti-map" }
+luanti-client = { version = "0.1.0", path = "../luanti-client" }
+luanti-util = { version = "0.1.0", path = "../luanti-util" }
+
 [lints]
 workspace = true

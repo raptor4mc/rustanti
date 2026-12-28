@@ -334,6 +334,10 @@ version = "0.1.0"
 dependencies = [
  "ash",
  "glow",
+ "luanti-client",
+ "luanti-irr",
+ "luanti-map",
+ "luanti-util",
 ]
 
 [[package]]

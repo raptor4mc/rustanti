@@ -123,9 +123,14 @@ pub struct OpenGLBackend {
     context: Option<glow::Context>,
     capabilities: Capabilities,
     textures: Vec<(glow::Texture, Option<glow::Framebuffer>, u32, u32)>,
-    buffers: Vec<glow::Buffer>,
-    pipelines: Vec<glow::Program>,
+    /// (buffer, size in bytes). Size is needed by `bind_geometry` to decide
+    /// whether real vertex attribs (28-byte stride: pos+color) can be set.
+    buffers: Vec<(glow::Buffer, u64)>,
+    /// (program, depth_test flag from the PipelineDesc).
+    pipelines: Vec<(glow::Program, bool)>,
     frame_ubo: Option<glow::Buffer>,
+    /// Depth-test state of the bound pipeline, applied in draw_indexed.
+    bound_depth_test: bool,
     /// Core-profile contexts require a bound VAO for any draw; we own one
     /// default array object for all geometry (attribs come from shaders
     /// via gl_VertexID-style inputs when there is no vertex data).
@@ -165,6 +170,9 @@ impl OpenGLBackend {
                 }
             }
         }
+        // Frame uniform buffer for the push-constant payload mapping
+        // (created up front so draw_indexed never mutates backend state).
+        let frame_ubo = unsafe { context.create_buffer().ok() };
         Ok(OpenGLBackend {
             context: Some(context),
             capabilities: Capabilities {
@@ -181,7 +189,9 @@ impl OpenGLBackend {
             textures: Vec::new(),
             buffers: Vec::new(),
             pipelines: Vec::new(),
-            frame_ubo: None,
+            frame_ubo,
+            // Depth-test state of the bound pipeline, applied in draw.
+            bound_depth_test: false,
             default_vao: vao,
             egl: None,
             in_pass: false,
@@ -245,10 +255,10 @@ impl Drop for OpenGLBackend {
                     ctx.delete_texture(tex);
                 }
                 for b in self.buffers.drain(..) {
-                    ctx.delete_buffer(b);
+                    ctx.delete_buffer(b.0);
                 }
                 for p in self.pipelines.drain(..) {
-                    ctx.delete_program(p);
+                    ctx.delete_program(p.0);
                 }
                 if let Some(ubo) = self.frame_ubo.take() {
                     ctx.delete_buffer(ubo);
@@ -338,7 +348,7 @@ impl RenderBackend for OpenGLBackend {
             let buf = ctx.create_buffer().map_err(RenderError::Other)?;
             ctx.bind_buffer(target, Some(buf));
             ctx.buffer_data_u8_slice(target, data, glow::STATIC_DRAW);
-            self.buffers.push(buf);
+            self.buffers.push((buf, desc.size_bytes));
             Ok(BufferHandle((self.buffers.len() - 1) as u64))
         }
     }
@@ -383,7 +393,7 @@ impl RenderBackend for OpenGLBackend {
             }
             program
         };
-        self.pipelines.push(program);
+        self.pipelines.push((program, desc.depth_test));
         Ok(PipelineHandle((self.pipelines.len() - 1) as u64))
     }
 
@@ -447,7 +457,17 @@ impl RenderBackend for OpenGLBackend {
             return Err(RenderError::InvalidHandle("pipeline"));
         };
         unsafe {
-            ctx.use_program(Some(*program));
+            ctx.use_program(Some(program.0));
+            // Depth-test state comes from the pipeline description; the
+            // depth buffer itself is attached via RenderPassBegin.depth.
+            ctx.enable(glow::DEPTH_TEST);
+            ctx.depth_func(glow::LEQUAL);
+            if program.1 {
+                ctx.depth_mask(true);
+            } else {
+                ctx.depth_mask(false);
+            }
+            self.bound_depth_test = program.1;
         }
         self.bound_pipeline = Some(pipeline);
         Ok(())
@@ -470,6 +490,18 @@ impl RenderBackend for OpenGLBackend {
         }
         let ctx = self.require_context()?;
         unsafe {
+            // GL has no push constants: the frame payload goes through the
+            // per-backend uniform buffer bound to binding 0 (the
+            // `FrameData` std140 block in the GL world shaders).
+            if !push_constants.is_empty() {
+                let Some(ubo) = self.frame_ubo else {
+                    return Err(RenderError::Other("no frame uniform buffer".into()));
+                };
+                ctx.bind_buffer(glow::UNIFORM_BUFFER, Some(ubo));
+                ctx.buffer_data_u8_slice(glow::UNIFORM_BUFFER, push_constants, glow::DYNAMIC_DRAW);
+                ctx.bind_buffer_base(glow::UNIFORM_BUFFER, 0, Some(ubo));
+                ctx.bind_buffer(glow::UNIFORM_BUFFER, None);
+            }
             if instance_count > 1 {
                 ctx.draw_elements_instanced(
                     glow::TRIANGLES,
@@ -510,8 +542,21 @@ impl RenderBackend for OpenGLBackend {
         let vbuf = self.buffers[vertex.0 as usize];
         let ibuf = self.buffers[index.0 as usize];
         unsafe {
-            ctx.bind_buffer(glow::ARRAY_BUFFER, Some(vbuf));
-            ctx.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ibuf));
+            ctx.bind_buffer(glow::ARRAY_BUFFER, Some(vbuf.0));
+            // Real geometry (28-byte stride: pos 3f + color 4f, the world
+            // mesh layout) gets full vertex attrib setup; dummy bind targets
+            // (gl_VertexID-only shaders, e.g. the headless triangle test)
+            // keep attrib arrays off.
+            if vbuf.1 >= 28 {
+                ctx.enable_vertex_attrib_array(0);
+                ctx.vertex_attrib_pointer_f32(0, 3, glow::FLOAT, false, 28, 0);
+                ctx.enable_vertex_attrib_array(1);
+                ctx.vertex_attrib_pointer_f32(1, 4, glow::FLOAT, false, 28, 12);
+            } else {
+                ctx.disable_vertex_attrib_array(0);
+                ctx.disable_vertex_attrib_array(1);
+            }
+            ctx.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ibuf.0));
         }
         Ok(())
     }
