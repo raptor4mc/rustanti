@@ -578,3 +578,35 @@ fn chat_commands_help_privs_me_and_custom_command() {
     // No flood-control kick for this small burst
     assert!(server.clients.contains_key(&client.peer_id()));
 }
+
+#[test]
+fn status_command_reports_server_state_over_the_wire() {
+    let world = build_world("status");
+    let wire = Rc::new(LoopbackWire::new());
+    let addr = Address::Ipv4 { address: [10, 0, 8, 12], port: 42103 };
+    let (mut server, mut client, _) = login(&world, &wire, &addr);
+
+    client.send(0x32, &wide16("/status"));
+    let seen = client.run(&mut server, 4);
+    let texts = chat_texts(&seen);
+
+    // Upstream Server::getStatusString single line: version | game | uptime |
+    // max lag | clients — the join callback reads the same surface.
+    let joined = texts.join("\n");
+    assert!(
+        joined.starts_with("# Server:") || joined.contains("# Server:"),
+        "/status must produce the upstream status line; got {texts:?}"
+    );
+    assert!(
+        joined.contains("game: e2egame"),
+        "/status must report the game; got {texts:?}"
+    );
+    assert!(
+        joined.contains("uptime") && joined.contains("max lag"),
+        "/status must report uptime/max-lag; got {texts:?}"
+    );
+    assert!(
+        joined.contains("clients: player"),
+        "/status must list the connected client by name; got {texts:?}"
+    );
+}
