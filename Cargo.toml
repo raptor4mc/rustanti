@@ -5,6 +5,7 @@ members = [
     "crates/luanti-util",
     "crates/luanti-map",
     "crates/luanti-ffi",
+    "crates/luanti-client",
     "crates/luanti-render",
     "crates/luanti-net",
     "crates/luanti-script",
