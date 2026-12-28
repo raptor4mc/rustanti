@@ -33,6 +33,7 @@ pub mod content_mapnode;
 pub mod content_nodemeta;
 pub mod craftdef;
 pub mod auth_db;
+pub mod ban;
 pub mod database;
 pub mod player_db;
 pub mod remoteplayer;

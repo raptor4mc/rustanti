@@ -204,8 +204,8 @@ impl ServerPacketHandlerEnv for AuthEnv {
     fn client_net_proto_version(&self, _peer_id: u16) -> u16 {
         self.client.net_proto
     }
-    fn deny_if_banned(&self, _peer_id: u16) -> bool {
-        false
+    fn deny_if_banned(&mut self, _peer_id: u16) -> Option<String> {
+        None
     }
     fn set_client_cached_address(&mut self, _peer_id: u16, _addr_s: &str) {}
     fn set_client_pending_serialization_version(&mut self, _peer_id: u16, _ver: u8) {}

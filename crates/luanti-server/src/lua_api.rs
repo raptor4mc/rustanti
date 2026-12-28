@@ -21,9 +21,11 @@
 //!   digging without drops must not crash the builtin `node_dig` path)
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use luanti_map::auth_db::{AuthDatabase, AuthEntry};
+use luanti_map::ban::BanDatabase as _;
 use luanti_script::script::chat::ChatSender as ChatSenderTrait;
 use luanti_util::srp::{
     create_salted_verification_key, OsSecureRand, SecureRand as _, SrpHashAlgorithm,
@@ -53,6 +55,17 @@ pub struct LuaServerBridge {
     pub add_items: RefCell<Vec<(f64, f64, f64, String)>>,
     /// Outbox for the chat senders.
     pub chat_outbox: RefCell<Vec<ChatOutboxEntry>>,
+    /// The shared ObjectRef backing map (l_object.rs); get_player_by_name
+    /// hands out refs over it.
+    pub objects: luanti_script::cpp_api::l_object::ObjectStore,
+    /// The ban manager (`Server::m_banmanager`).
+    pub ban: Rc<RefCell<luanti_map::ban::BanManager>>,
+    /// Online player -> (peer id, address string) for `core.ban_player`.
+    pub players_info: RefCell<HashMap<String, (u16, String)>>,
+    /// Ban disconnect requests (`peer, addr`) the engine drains and answers
+    /// with the upstream deny packet (`Server::denyIfBanned` after
+    /// `setIpBanned`).
+    pub kick_requests: RefCell<Vec<(u16, String)>>,
 }
 
 impl LuaServerBridge {
@@ -144,11 +157,8 @@ pub fn install(base: &luanti_script::cpp_api::s_base::ScriptApiBase, bridge: Rc<
     }
 
     // get_player_by_name(name) — upstream l_object.cpp: the ObjectRef of the
-    // online player, nil otherwise. The ported ObjectRef surface is not
-    // general yet, so online players get the quack-like-a-player shim the
-    // builtin Lua paths actually rely on (`misc.lua`'s `core.is_player`
-    // checks `player:is_player()`; `chatcommands.lua` only tests truthiness
-    // for `use_gui`); unknown names return nil exactly like upstream.
+    // online player, nil otherwise (a real l_object.rs ref over the shared
+    // ObjectStore; unknown names return nil exactly like upstream).
     {
         let b = bridge.clone();
         core.set(
@@ -158,16 +168,98 @@ pub fn install(base: &luanti_script::cpp_api::s_base::ScriptApiBase, bridge: Rc<
                 if !b.borrow().online.borrow().contains(&name) {
                     return Ok(mlua::Value::Nil);
                 }
-                let shim_fn: mlua::Function = lua.load(
-                    r#"
-                    local name = ...
-                    return {
-                        get_player_name = function() return name end,
-                        is_player = function() return true end,
-                    }
-                    "#,
-                ).set_name("=player_ref_shim").into_function()?;
-                shim_fn.call(name)
+                // Backing seed (the engine re-syncs the SAO slice before the
+                // next dispatch); players without a known peer start at the
+                // origin like an unpositioned SAO.
+                {
+                    let bb = b.borrow();
+                    let mut store = bb.objects.borrow_mut();
+                    store
+                        .entry(0)
+                        .or_insert(luanti_script::cpp_api::l_object::ObjectBacking::player(0, &name));
+                }
+                // name -> peer resolution for the id; unknown peers fall back
+                // to a per-name slot above 10000 (chatcommands only need the
+                // ref surface, not the wire id).
+                let peer = b
+                    .borrow()
+                    .players_info
+                    .borrow()
+                    .get(&name)
+                    .map(|(p, _)| *p)
+                    .unwrap_or(10000u16 + (name.bytes().map(|c| c as u32).sum::<u32>() % 5000) as u16);
+                {
+                    let bb = b.borrow();
+                    let mut store = bb.objects.borrow_mut();
+                    let b2 = store.entry(peer).or_insert_with(|| {
+                        luanti_script::cpp_api::l_object::ObjectBacking::player(peer, &name)
+                    });
+                    b2.kind = luanti_script::cpp_api::l_object::ObjectKind::Player {
+                        peer_id: peer,
+                        name: name.clone(),
+                    };
+                }
+                let store = b.borrow().objects.clone();
+                let t = luanti_script::cpp_api::l_object::make_ref(lua, &store, peer)?;
+                Ok(mlua::Value::Table(t))
+            })?,
+        )?;
+    }
+
+    // --- ban surface (l_server.cpp get_ban_list / get_ban_description /
+    // ban_player / unban_player_or_ip; the builtin chat.lua /ban /unban
+    // commands are built on exactly these) ---
+    {
+        let b = bridge.clone();
+        core.set(
+            "get_ban_list",
+            lua.create_function(move |_, ()| -> mlua::Result<String> {
+                let list = b.borrow().ban.borrow().get_ban_description("");
+                Ok(list)
+            })?,
+        )?;
+    }
+    {
+        let b = bridge.clone();
+        core.set(
+            "get_ban_description",
+            lua.create_function(move |_, ip_or_name: mlua::String| -> mlua::Result<String> {
+                let desc = b.borrow().ban.borrow().get_ban_description(&ip_or_name.to_str()?.to_string());
+                Ok(desc)
+            })?,
+        )?;
+    }
+    {
+        let b = bridge.clone();
+        core.set(
+            "ban_player",
+            lua.create_function(move |_, name: mlua::String| -> mlua::Result<bool> {
+                let name = name.to_str()?.to_string();
+                let info = b.borrow().players_info.borrow().get(&name).cloned();
+                let Some((_peer, addr)) = info else {
+                    return Ok(false); // no such player
+                };
+                let bb = b.borrow();
+                let mut ban = bb.ban.borrow_mut();
+                ban.add(&addr, &name);
+                let _ = ban.save();
+                // setIpBanned then deny the banned peer(s) — the disconnect
+                // rides the engine's next deny check; record the request.
+                b.borrow().kick_requests.borrow_mut().push((_peer, addr));
+                Ok(true)
+            })?,
+        )?;
+    }
+    {
+        let b = bridge.clone();
+        core.set(
+            "unban_player_or_ip",
+            lua.create_function(move |_, ip_or_name: mlua::String| -> mlua::Result<bool> {
+                let bb = b.borrow();
+                let mut ban = bb.ban.borrow_mut();
+                ban.remove(&ip_or_name.to_str()?.to_string());
+                let _ = ban.save();
+                Ok(true)
             })?,
         )?;
     }

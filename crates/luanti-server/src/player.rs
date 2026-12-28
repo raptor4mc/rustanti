@@ -813,8 +813,8 @@ impl ServerPacketHandlerEnv for PlayerServer {
     fn client_net_proto_version(&self, peer_id: u16) -> u16 {
         self.clients.get_protocol_version(peer_id)
     }
-    fn deny_if_banned(&self, _peer_id: u16) -> bool {
-        false
+    fn deny_if_banned(&mut self, _peer_id: u16) -> Option<String> {
+        None
     }
     fn set_client_cached_address(&mut self, peer_id: u16, addr_s: &str) {
         if let Some(c) = self.clients.get_client_no_ex_mut(peer_id, ClientState::Invalid) {

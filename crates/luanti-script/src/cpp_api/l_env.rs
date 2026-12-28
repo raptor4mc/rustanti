@@ -408,9 +408,11 @@ pub fn install(
     core: &Table,
     env_cell: &Rc<EnvIfaceCell>,
     _content: &crate::cpp_api::l_item::ContentRegistriesHandle,
+    objects: &crate::cpp_api::l_object::ObjectStore,
     read_node_slot: &NodeConversionSlot,
     push_node_slot: &NodeConversionSlot,
 ) -> ScriptResult<()> {
+    let objects = objects.clone();
     // -- set_node(pos, node) / add_node(pos, node) ------------------------
     {
         let env_cell = env_cell.clone();
@@ -720,17 +722,41 @@ pub fn install(
                         // If failed to add, return nothing (reads as nil).
                         _ => return Ok(MultiValue::new()),
                     };
-                    // Minimal ObjectRef shim (see module docs).
-                    let obj = lua.create_table()?;
-                    obj.raw_set("__object_id", id as i64)?;
+                    // Real ObjectRef over the created LuaEntitySAO (see
+                    // `l_object.rs`); the backing was inserted by the
+                    // script host's `luaentity_Add`. The item-entity
+                    // `set_item` sugar stays attached (builtin
+                    // `core.spawn_item` chain).
+                    let obj = crate::cpp_api::l_object::make_ref(lua, &objects, id)?;
                     let env_cell2 = env_cell.clone();
-                    let get_luaentity = lua.create_function(move |lua2, args: MultiValue| {
-                        let _ = args;
-                        let entity = lua2.create_table()?;
-                        let env_cell3 = env_cell2.clone();
+                    {
+                        // Attach set_item on the per-object luaentity table
+                        // (or a shim table when the entity is unregistered).
+                        let setup: mlua::Function = lua.load(
+                            r#"
+                            local obj, id = ...
+                            local instances = rawget(_G, '__luanti_entity_instances')
+                            local entity
+                            if type(instances) == 'table' then
+                                entity = instances[id]
+                            end
+                            if type(entity) ~= 'table' then
+                                entity = {}
+                                if type(instances) ~= 'table' then
+                                    instances = {}
+                                    rawset(_G, '__luanti_entity_instances', instances)
+                                end
+                                instances[id] = entity
+                            end
+                            return entity
+                            "#,
+                        )
+                        .set_name("=entity_instance_setup")
+                        .into_function()?;
+                        let entity: mlua::Table = setup.call((obj.clone(), id as i64))?;
                         entity.set(
                             "set_item",
-                            lua2.create_function(
+                            lua.create_function(
                                 move |_, args: MultiValue|
                                       -> mlua::Result<()> {
                                     // Method-call sugar passes `self` first;
@@ -755,16 +781,14 @@ pub fn install(
                                         Value::Number(n) => format!("{n}"),
                                         _ => String::new(),
                                     };
-                                    let env = env_cell3.current();
+                                    let env = env_cell2.current();
                                     env.borrow_mut()
                                         .luaentity_set_item(id, &itemstring);
                                     Ok(())
                                 },
                             )?,
                         )?;
-                        Ok(entity)
-                    })?;
-                    obj.set("get_luaentity", get_luaentity)?;
+                    }
                     { let mut mv = MultiValue::new(); mv.push_back(Value::Table(obj)); Ok(mv) }
                 },
             )?,

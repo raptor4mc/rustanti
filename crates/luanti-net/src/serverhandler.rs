@@ -699,7 +699,10 @@ pub trait ServerPacketHandlerEnv {
     /// `client->serialization_version` (`SER_FMT_VER_INVALID` if unknown).
     fn client_serialization_version(&self, peer_id: u16) -> u8;
     fn client_net_proto_version(&self, peer_id: u16) -> u16;
-    fn deny_if_banned(&self, peer_id: u16) -> bool;
+    /// `Server::denyIfBanned`: `Some(ban message)` = deny with
+    /// SERVER_ACCESSDENIED_CUSTOM_STRING (the deny packet + disconnect are
+    /// the caller's `deny_access`), None = not banned.
+    fn deny_if_banned(&mut self, peer_id: u16) -> Option<String>;
     fn set_client_cached_address(&mut self, peer_id: u16, addr_s: &str);
     fn set_client_pending_serialization_version(&mut self, peer_id: u16, ver: u8);
     fn set_client_name(&mut self, peer_id: u16, name: &str);
@@ -1010,7 +1013,7 @@ fn dispatch_handler<E: ServerPacketHandlerEnv>(
 }
 
 /// `Server::DenyAccess`: AccessDenied packet + SetDenied + disconnect.
-fn deny_access<E: ServerPacketHandlerEnv>(
+pub fn deny_access<E: ServerPacketHandlerEnv>(
     env: &mut E,
     peer_id: u16,
     reason: AccessDeniedCode,
@@ -1082,7 +1085,8 @@ fn handle_init<E: ServerPacketHandlerEnv>(env: &mut E, pkt: &NetworkPacket) -> P
 
     env.set_client_cached_address(peer_id, &addr_s);
 
-    if env.deny_if_banned(peer_id) {
+    if let Some(ban_msg) = env.deny_if_banned(peer_id) {
+        deny_access(env, peer_id, AccessDeniedCode::CustomString, Some(&ban_msg))?;
         return Ok(());
     }
 
@@ -2299,8 +2303,12 @@ mod tests {
         fn client_net_proto_version(&self, _peer_id: u16) -> u16 {
             self.cfg.net_proto
         }
-        fn deny_if_banned(&self, _peer_id: u16) -> bool {
-            self.cfg.banned
+        fn deny_if_banned(&mut self, _peer_id: u16) -> Option<String> {
+            if self.cfg.banned {
+                Some("Your IP is banned. Banned name was tester".to_string())
+            } else {
+                None
+            }
         }
         fn set_client_cached_address(&mut self, _peer_id: u16, addr_s: &str) {
             self.rec.push(Rec::CachedAddr(addr_s.to_string()));

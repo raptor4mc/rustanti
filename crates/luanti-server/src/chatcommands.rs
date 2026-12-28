@@ -145,6 +145,14 @@ mod tests {
                 online: RefCell::new(Vec::new()),
                 add_items: RefCell::new(Vec::new()),
                 chat_outbox: RefCell::new(Vec::new()),
+                objects: Rc::new(RefCell::new(std::collections::BTreeMap::new())),
+                ban: Rc::new(RefCell::new(luanti_map::ban::BanManager::new(
+                    &std::env::temp_dir()
+                        .join(format!("chatcmd_ban_test_{}.txt", std::process::id()))
+                        .to_string_lossy(),
+                ))),
+                players_info: RefCell::new(std::collections::HashMap::new()),
+                kick_requests: RefCell::new(Vec::new()),
             },
         ));
         crate::lua_api::install(&base, bridge).unwrap();

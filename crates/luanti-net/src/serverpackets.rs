@@ -54,7 +54,9 @@ pub enum ToClientCommand {
     AddNode = 0x21,
     RemoveNode = 0x22,
     Inventory = 0x27,
+    CsmRestrictionFlags = 0x2A,
     MovePlayer = 0x34,
+    Movement = 0x45,
     NodeDef = 0x3a,
     AnnounceMedia = 0x3c,
     ItemDef = 0x3d,
@@ -675,6 +677,68 @@ impl ToClientMovePlayer {
     }
 }
 
+/// `TOCLIENT_MOVEMENT` (0x45)
+///
+/// Upstream quirk: documented as `f1000` scaled values, but
+/// `Server::SendMovement()` writes twelve plain f32 values
+/// (`pkt << g_settings->getFloat(...)`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToClientMovement {
+    /// movement_acceleration_default .. movement_gravity, in order
+    pub values: [f32; 12],
+}
+
+impl ToClientMovement {
+    pub const COMMAND: u16 = ToClientCommand::Movement as u16;
+
+    pub fn serialize(&self) -> Vec<u8> {
+        let mut pkt = NetworkPacket::new(Self::COMMAND);
+        for v in &self.values {
+            pkt.put_f32(*v);
+        }
+        pkt.old_forge_packet()
+    }
+
+    pub fn deserialize(data: &[u8]) -> PacketResult<Self> {
+        let mut pkt = NetworkPacket::put_raw_packet(data, 0)?;
+        let mut values = [0f32; 12];
+        for v in &mut values {
+            *v = pkt.get_f32()?;
+        }
+        Ok(ToClientMovement { values })
+    }
+}
+
+/// `TOCLIENT_CSM_RESTRICTION_FLAGS` (0x2A)
+///
+/// `Server::SendCSMRestrictionFlags()`:
+/// `pkt << m_csm_restriction_flags (u64) << m_csm_restriction_noderange (u32)`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToClientCsmRestrictionFlags {
+    /// `CSMRestrictionFlags` bitmask (upstream u64)
+    pub flags: u64,
+    /// `csm_restriction_noderange`
+    pub noderange: u32,
+}
+
+impl ToClientCsmRestrictionFlags {
+    pub const COMMAND: u16 = ToClientCommand::CsmRestrictionFlags as u16;
+
+    pub fn serialize(&self) -> Vec<u8> {
+        let mut pkt = NetworkPacket::new(Self::COMMAND);
+        pkt.put_u64(self.flags).put_u32(self.noderange);
+        pkt.old_forge_packet()
+    }
+
+    pub fn deserialize(data: &[u8]) -> PacketResult<Self> {
+        let mut pkt = NetworkPacket::put_raw_packet(data, 0)?;
+        Ok(ToClientCsmRestrictionFlags {
+            flags: pkt.get_u64()?,
+            noderange: pkt.get_u32()?,
+        })
+    }
+}
+
 /// `TOSERVER_INIT` (0x02)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToServerInit {
@@ -1136,6 +1200,42 @@ mod tests {
         let pkt = ToServerInit2::deserialize(&buf).expect("parse");
         assert_eq!(pkt.lang, Some(b"de".to_vec()));
         assert_eq!(pkt.serialize().expect("serialize"), buf);
+    }
+
+    #[test]
+    fn test_movement_roundtrip_bytes() {
+        // cmd 45 00 | 12 plain f32 (upstream writes plain f32, not f1000)
+        let mut buf = vec![0x00, 0x45];
+        let vals = [
+            1.5f32, 2.0, 3.25, 4.0, 1.4, 7.0, 6.0, 6.5, 1.0, 0.5, 0.25, 9.8,
+        ];
+        for v in vals {
+            buf.extend_from_slice(&v.to_be_bytes());
+        }
+        let pkt = ToClientMovement::deserialize(&buf).expect("parse");
+        assert_eq!(pkt.values, vals);
+        assert_eq!(pkt.serialize(), buf);
+    }
+
+    #[test]
+    fn test_csm_restriction_flags_roundtrip_bytes() {
+        // cmd 2A 00 | u64 flags BE | u32 noderange BE (NetworkPacket >>/<<
+        // write big-endian, like every other scalar in the packet layer)
+        let flags: u64 = 0x20 | 0x10; // CSM_RF_READ_PLAYERINFO | CSM_RF_LOOKUP_NODES
+        let noderange: u32 = 8;
+        let mut buf = vec![0x00, 0x2A];
+        buf.extend_from_slice(&flags.to_be_bytes());
+        buf.extend_from_slice(&noderange.to_be_bytes());
+        let pkt = ToClientCsmRestrictionFlags::deserialize(&buf).expect("parse");
+        assert_eq!(pkt.flags, 0x30);
+        assert_eq!(pkt.noderange, 8);
+        assert_eq!(pkt.serialize(), buf);
+        // Upstream default settings: flags 62, noderange 0.
+        let def = ToClientCsmRestrictionFlags { flags: 62, noderange: 0 };
+        let def_buf = def.serialize();
+        assert_eq!(&def_buf[..2], &[0x00, 0x2A]);
+        assert_eq!(&def_buf[2..10], &62u64.to_be_bytes());
+        assert_eq!(&def_buf[10..14], &0u32.to_be_bytes());
     }
 
     #[test]

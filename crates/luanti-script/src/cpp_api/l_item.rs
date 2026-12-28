@@ -143,6 +143,55 @@ pub type ContentRegistriesHandle = Rc<RefCell<dyn ContentRegistries>>;
 
 /// Install the `ModApiItem` surface into `core`.
 pub fn install(lua: &Lua, core: &Table, registries: &ContentRegistriesHandle) -> ScriptResult<()> {
+	// get_dig_params(groups, tool_capabilities[, wear]) — l_util.cpp
+	// (registered with the item surface here; the ported engine keeps the
+	// util/item split at install granularity only).
+	{
+		core.set(
+			"get_dig_params",
+			lua.create_function(
+				move |lua, (groups_v, tp, wear): (Table, Value, Option<i64>)| {
+					use crate::cpp_api::c_content::{read_groups, read_tool_capabilities};
+					let mut groups = luanti_map::itemgroup::ItemGroupList::new();
+					read_groups(&Value::Table(groups_v.clone()), &mut groups)?;
+					let tp = read_tool_capabilities(&tp)?;
+					let dp = match wear {
+						None => luanti_map::tool::get_dig_params(&groups, &tp, 0),
+						Some(wear) => luanti_map::tool::get_dig_params(&groups, &tp, wear.clamp(0, u16::MAX as i64) as u16),
+					};
+					let t = lua.create_table()?;
+					t.raw_set("diggable", dp.diggable)?;
+					t.raw_set("time", dp.time as f64)?;
+					t.raw_set("wear", dp.wear as i64)?;
+					Ok(t)
+				},
+			)?,
+		)?;
+	}
+
+	// get_hit_params(groups, tool_capabilities[, time_from_last_punch[, wear]])
+	{
+		core.set(
+			"get_hit_params",
+			lua.create_function(
+				move |lua, (groups_v, tp, time_from_last_punch, wear): (Table, Value, Option<f64>, Option<i64>)| {
+					use crate::cpp_api::c_content::{read_groups, read_tool_capabilities};
+					let mut groups = luanti_map::itemgroup::ItemGroupList::new();
+					read_groups(&Value::Table(groups_v.clone()), &mut groups)?;
+					let tp = read_tool_capabilities(&tp)?;
+					let time = time_from_last_punch.unwrap_or(1000000.0) as f32;
+					let initial_wear = wear.unwrap_or(0).clamp(0, u16::MAX as i64) as u16;
+					let hp = luanti_map::tool::get_hit_params(&groups, &tp, time, initial_wear);
+					let t = lua.create_table()?;
+					t.raw_set("hp", hp.hp as i64)?;
+					t.raw_set("wear", hp.wear as i64)?;
+					Ok(t)
+				},
+			)?,
+		)?;
+	}
+
+
 	// register_item_raw({lots of stuff})
 	{
 		let registries = registries.clone();

@@ -42,9 +42,10 @@ use luanti_net::serverhandler::{
     PointedThing, PointedThingType, SaoUpdate, SaoView, ServerPacketHandlerEnv, SER_FMT_VER_INVALID,
 };
 use luanti_net::serverpackets::{
-    NetworkPacket, ToClientAnnounceMedia, ToClientAuthAccept, ToClientDefBlob, ToClientInventory,
-    ToClientMovePlayer,
+    NetworkPacket, ToClientAnnounceMedia, ToClientAuthAccept, ToClientCsmRestrictionFlags,
+    ToClientDefBlob, ToClientInventory, ToClientMovement, ToClientMovePlayer,
 };
+use luanti_script::cpp_api::l_object::{make_ref as make_object_ref, ObjectBacking, ObjectKind};
 use luanti_net::socket::Transport;
 use luanti_net::auth::encode_srp_verifier;
 use luanti_script::builtin_boot::{boot_builtin, BuiltinMode};
@@ -236,12 +237,56 @@ impl EnvScriptIface for EnvBridge {
 }
 
 /// `ServerEnvironmentScript` hooks the environment calls back into
-/// (`luaentity_*`, object references). The Lua entity scripting surface
-/// is a later wave; the hooks are recorded so tests can observe the
-/// environment's calls without a stub pretending to work.
-#[derive(Default)]
+/// (`luaentity_*`, object references). The Lua dispatch runs through a
+/// [`ScriptCtx`] injected once the script engine exists (upstream: the
+/// `ScriptApiBase::getServer(L)` back-pointer); without one the hooks are
+/// recorded so tests can observe the environment's calls.
+#[derive(Default, Clone)]
 pub struct ScriptBridge {
     pub recorded: std::cell::RefCell<Vec<String>>,
+    pub ctx: Rc<RefCell<Option<ScriptCtx>>>,
+}
+
+/// The Lua half of the script hooks (`ctx` above).
+#[derive(Clone)]
+pub struct ScriptCtx {
+    /// Handle to the booted builtin state.
+    pub lua: mlua::Lua,
+    /// The ObjectRef backing map shared with every ref table.
+    pub store: luanti_script::cpp_api::l_object::ObjectStore,
+}
+
+impl ScriptCtx {
+    /// `_G.__luanti_entity_instances[id]` — the per-object luaentity table
+    /// installed by `luaentity_Add`.
+    fn entity_instance(&self, id: u16) -> Option<mlua::Table> {
+        let instances: Option<mlua::Table> = self
+            .lua
+            .globals()
+            .raw_get("__luanti_entity_instances")
+            .ok();
+        let instances = instances?;
+        instances.raw_get::<mlua::Table>(id as i64).ok()
+    }
+
+    fn object_ref(&self, id: u16) -> mlua::Value {
+        match luanti_script::cpp_api::l_object::make_ref(&self.lua, &self.store, id) {
+            Ok(t) => mlua::Value::Table(t),
+            Err(_) => mlua::Value::Nil,
+        }
+    }
+}
+
+fn toolcaps_value(lua: &mlua::Lua, tc: &luanti_map::tool::ToolCapabilities) -> mlua::Result<mlua::Table> {
+    let t = lua.create_table()?;
+    t.raw_set("full_punch_interval", tc.full_punch_interval as f64)?;
+    t.raw_set("max_drop_level", tc.max_drop_level)?;
+    let dg = lua.create_table()?;
+    for (name, rating) in &tc.damage_groups {
+        dg.raw_set(name.clone(), *rating as i64)?;
+    }
+    t.raw_set("damage_groups", dg)?;
+    Ok(t)
 }
 
 impl luanti_map::serveractiveobject::ServerEnvironmentScript for ScriptBridge {
@@ -251,9 +296,188 @@ impl luanti_map::serveractiveobject::ServerEnvironmentScript for ScriptBridge {
     fn remove_object_reference(&mut self, id: u16) {
         self.recorded.borrow_mut().push(format!("remove_object_reference({id})"));
     }
+
+    /// `luaentity_Add` (ScriptApiEntity): resolve
+    /// `core.registered_entities[name]`, install the per-object luaentity
+    /// instance table and the ObjectStore backing; `false` = unregistered
+    /// (upstream leaves `m_registered = false`, and the SAO deletes such
+    /// entities on punch).
     fn luaentity_add(&mut self, id: u16, name: &str) -> bool {
         self.recorded.borrow_mut().push(format!("luaentity_add({id},{name})"));
+        let Some(ctx) = self.ctx.borrow().as_ref().cloned() else {
+            return false;
+        };
+        let def: Option<mlua::Table> = {
+            let core: Option<mlua::Table> = ctx.lua.globals().raw_get("core").ok();
+            let reg: Option<mlua::Table> = core.and_then(|c| c.raw_get("registered_entities").ok());
+            reg.and_then(|r| r.raw_get(name).ok())
+        };
+        let Some(def) = def else {
+            return false;
+        };
+        // Per-object instance table delegating to the definition (upstream:
+        // a copy of the definition table per entity object).
+        let inst = match ctx.lua.create_table() {
+            Ok(t) => t,
+            Err(_) => return false,
+        };
+        let mt = match ctx.lua.create_table() {
+            Ok(mt) => mt,
+            Err(_) => return false,
+        };
+        if mt.raw_set("__index", def).is_err() {
+            return false;
+        }
+        inst.set_metatable(Some(mt));
+        let instances: Option<mlua::Table> = ctx
+            .lua
+            .globals()
+            .raw_get("__luanti_entity_instances")
+            .ok()
+            .or_else(|| ctx.lua.create_table().ok());
+        if let Some(instances) = instances {
+            let _ = ctx.lua.globals().raw_set("__luanti_entity_instances", instances.clone());
+            let _ = instances.raw_set(id as i64, inst);
+        }
+        ctx.store
+            .borrow_mut()
+            .insert(id, luanti_script::cpp_api::l_object::ObjectBacking::entity(id, name, true));
+        true
+    }
+
+    /// `luaentity_GetProperties` — properties readback from Lua is not
+    /// ported yet; the SAO stack falls back to the upstream defaults.
+    fn luaentity_get_properties(
+        &mut self,
+        id: u16,
+        name: &str,
+    ) -> Option<luanti_map::object_properties::ObjectProperties> {
+        self.recorded.borrow_mut().push(format!("luaentity_get_properties({id},{name})"));
+        None
+    }
+
+    /// `luaentity_Activate`: `entity:on_activate(staticdata, dtime_s)`.
+    fn luaentity_activate(&mut self, id: u16, staticdata: &str, dtime_s: u32) {
+        let Some(ctx) = self.ctx.borrow().as_ref().cloned() else { return };
+        let Some(inst) = ctx.entity_instance(id) else { return };
+        let cb: Option<mlua::Function> = inst.get("on_activate").ok();
+        let Some(cb) = cb else { return };
+        let ref_value = ctx.object_ref(id);
+        let res: mlua::Result<()> = cb.call((
+            mlua::Value::Table(inst),
+            ref_value,
+            staticdata.to_string(),
+            dtime_s as f64,
+        ));
+        let _ = res;
+    }
+
+    /// `luaentity_GetStaticdata`: `entity:get_staticdata()`.
+    fn luaentity_get_staticdata(&mut self, id: u16) -> Option<String> {
+        let ctx = self.ctx.borrow().as_ref().cloned()?;
+        let inst = ctx.entity_instance(id)?;
+        let cb: mlua::Function = match inst.get("get_staticdata").ok() {
+            Some(cb) => cb,
+            None => return None,
+        };
+        let ref_value = ctx.object_ref(id);
+        let ret: mlua::Result<Option<mlua::String>> = cb.call((mlua::Value::Table(inst), ref_value));
+        match ret {
+            Ok(Some(s)) => Some(s.to_str().map(|s| s.to_string()).unwrap_or_default()),
+            _ => None,
+        }
+    }
+
+    /// `luaentity_Step`: `entity:on_step(dtime)`; the collision-move result
+    /// path is not ported yet, so always `false`.
+    fn luaentity_step(&mut self, id: u16, dtime: f32) -> bool {
+        let Some(ctx) = self.ctx.borrow().as_ref().cloned() else { return false };
+        let Some(inst) = ctx.entity_instance(id) else { return false };
+        let cb: Option<mlua::Function> = inst.get("on_step").ok();
+        if let Some(cb) = cb {
+            let ref_value = ctx.object_ref(id);
+            let res: mlua::Result<()> =
+                cb.call((mlua::Value::Table(inst), ref_value, dtime as f64));
+            let _ = res;
+        }
         false
+    }
+
+    /// `luaentity_Punch`: `entity:on_punch(puncher, time_from_last_punch,
+    /// tool_capabilities, dir, damage)`; returns whether Lua handled the
+    /// damage (`damage_handled`).
+    fn luaentity_punch(
+        &mut self,
+        id: u16,
+        puncher: Option<u16>,
+        time_from_last_punch: f32,
+        toolcap: &luanti_map::tool::ToolCapabilities,
+        dir: luanti_map::irr_math::V3f,
+        damage: i32,
+    ) -> bool {
+        let Some(ctx) = self.ctx.borrow().as_ref().cloned() else { return false };
+        let Some(inst) = ctx.entity_instance(id) else { return false };
+        let cb: Option<mlua::Function> = inst.get("on_punch").ok();
+        let Some(cb) = cb else { return false };
+        let Ok(toolcaps) = toolcaps_value(&ctx.lua, toolcap) else { return false };
+        let dir_t: mlua::Table = match (|| -> mlua::Result<mlua::Table> {
+            let t = ctx.lua.create_table()?;
+            t.raw_set("x", dir.x as f64)?;
+            t.raw_set("y", dir.y as f64)?;
+            t.raw_set("z", dir.z as f64)?;
+            Ok(t)
+        })() {
+            Ok(t) => t,
+            Err(_) => return false,
+        };
+        let puncher_ref = puncher.map(|p| ctx.object_ref(p)).unwrap_or(mlua::Value::Nil);
+        let ret: mlua::Result<bool> = cb.call((
+            mlua::Value::Table(inst),
+            puncher_ref,
+            time_from_last_punch as f64,
+            mlua::Value::Table(toolcaps),
+            mlua::Value::Table(dir_t),
+            damage,
+        ));
+        ret.unwrap_or(false)
+    }
+
+    /// `luaentity_Rightclick`: `entity:on_rightclick(clicker)`.
+    fn luaentity_rightclick(&mut self, id: u16, clicker: Option<u16>) {
+        let Some(ctx) = self.ctx.borrow().as_ref().cloned() else { return };
+        let Some(inst) = ctx.entity_instance(id) else { return };
+        let cb: Option<mlua::Function> = inst.get("on_rightclick").ok();
+        let Some(cb) = cb else { return };
+        let clicker_ref = clicker.map(|c| ctx.object_ref(c)).unwrap_or(mlua::Value::Nil);
+        let res: mlua::Result<()> = cb.call((mlua::Value::Table(inst), clicker_ref));
+        let _ = res;
+    }
+
+    /// `luaentity_OnDeath`: `entity:on_death(killer)`.
+    fn luaentity_on_death(&mut self, id: u16, killer: Option<u16>) {
+        let Some(ctx) = self.ctx.borrow().as_ref().cloned() else { return };
+        let Some(inst) = ctx.entity_instance(id) else { return };
+        let cb: Option<mlua::Function> = inst.get("on_death").ok();
+        let Some(cb) = cb else { return };
+        let killer_ref = killer.map(|k| ctx.object_ref(k)).unwrap_or(mlua::Value::Nil);
+        let res: mlua::Result<()> = cb.call((mlua::Value::Table(inst), killer_ref));
+        let _ = res;
+    }
+
+    /// `luaentity_Remove`: drop the instance table and backing.
+    fn luaentity_remove(&mut self, id: u16) {
+        self.recorded.borrow_mut().push(format!("luaentity_remove({id})"));
+        let Some(ctx) = self.ctx.borrow().as_ref().cloned() else { return };
+        if let Some(instances) = ctx
+            .lua
+            .globals()
+            .raw_get::<Option<mlua::Table>>("__luanti_entity_instances")
+            .ok()
+            .flatten()
+        {
+            let _ = instances.raw_set(id as i64, mlua::Value::Nil);
+        }
+        ctx.store.borrow_mut().remove(&id);
     }
 }
 
@@ -380,6 +604,32 @@ pub struct Server<T: Transport> {
     pub nocheat: HashMap<String, NoCheatDig>,
     /// Per-player wielded hotbar index (upstream `RemotePlayer::setWieldIndex`).
     pub wield_index: HashMap<String, u16>,
+    /// The ObjectRef backing map shared with the Lua refs (`l_object.rs`).
+    pub objects: luanti_script::cpp_api::l_object::ObjectStore,
+    /// Script-context handle injected into the environment's
+    /// [`ScriptBridge`] once the builtin state exists.
+    pub script_ctx: Rc<RefCell<Option<ScriptCtx>>>,
+    /// The ban manager (`Server::m_banmanager`, `ipban.txt`).
+    pub ban: Rc<RefCell<luanti_map::ban::BanManager>>,
+    /// `PlayerSAO::m_time_from_last_punch` slice: seconds since the last
+    /// punch per player (reset to 0 by `punch_object`).
+    pub time_from_last_punch: HashMap<String, f32>,
+    /// Applied ObjectRef events (set_hp / velocity / wielded writes) for
+    /// tests and logging.
+    pub ref_events: Vec<(u16, String)>,
+}
+
+/// `ItemStack::getItemString` (inventory.cpp): `name [count [wear]]`,
+/// count/wear parts only when they differ from the defaults.
+pub(crate) fn itemstack_itemstring(stack: &InvItemStack) -> String {
+    let mut s = stack.name.clone();
+    if stack.wear != 0 || stack.count != 1 {
+        s.push_str(&format!(" {}", stack.count));
+    }
+    if stack.wear != 0 {
+        s.push_str(&format!(" {}", stack.wear));
+    }
+    s
 }
 
 impl<T: Transport> Server<T> {
@@ -403,6 +653,15 @@ impl<T: Transport> Server<T> {
         // Shared registries (script + map).
         let registries: Rc<RefCell<ServerGameDef>> = Rc::default();
 
+        // ObjectRef backing map + script-hook context (injected once the
+        // Lua state exists below) and the ban manager (`Server::m_banmanager`).
+        let objects = Rc::new(RefCell::new(std::collections::BTreeMap::new()));
+        let script_ctx: Rc<RefCell<Option<ScriptCtx>>> = Rc::new(RefCell::new(None));
+        let ban_path = world.join("ipban.txt");
+        let ban = Rc::new(RefCell::new(luanti_map::ban::BanManager::new(
+            &ban_path.to_string_lossy(),
+        )));
+
         // Map + environment (script hooks record-only until the entity wave).
         let gamedef: Rc<RefCell<dyn GameDef>> = registries.clone();
         let map = Map::new(gamedef);
@@ -411,7 +670,10 @@ impl<T: Transport> Server<T> {
         let nodetimer_interval = settings.get_float_no_ex("nodetimer_interval").unwrap_or(0.2);
         let env = Rc::new(RefCell::new(ServerEnvironment::new(
             map,
-            Box::new(ScriptBridge::default()),
+            Box::new(ScriptBridge {
+                recorded: RefCell::default(),
+                ctx: script_ctx.clone(),
+            }),
             active_block_mgmt,
             abm_interval,
             nodetimer_interval,
@@ -439,6 +701,10 @@ impl<T: Transport> Server<T> {
             online: RefCell::new(Vec::new()),
             add_items: RefCell::new(Vec::new()),
             chat_outbox: RefCell::new(Vec::new()),
+            objects: objects.clone(),
+            ban: ban.clone(),
+            players_info: RefCell::new(HashMap::new()),
+            kick_requests: RefCell::new(Vec::new()),
         }));
 
         // Script engine.
@@ -567,10 +833,24 @@ impl<T: Transport> Server<T> {
             bridge,
             nocheat: HashMap::new(),
             wield_index: HashMap::new(),
+            objects,
+            script_ctx: script_ctx.clone(),
+            ban,
+            time_from_last_punch: HashMap::new(),
+            ref_events: Vec::new(),
             clients_ready: Vec::new(),
             media_unknown_requests: Vec::new(),
             on_joinplayer_log: Vec::new(),
         };
+        // Inject the script-hook context (upstream: the getServer(L)
+        // back-pointer resolves once ScriptApiBase owns the Lua state).
+        {
+            let ctx = ScriptCtx {
+                lua: server.base.lua().clone(),
+                store: server.objects.clone(),
+            };
+            *script_ctx.borrow_mut() = Some(ctx);
+        }
         if storage_backend == "sqlite3" {
             server.warn(
                 "mod_storage_backend sqlite3 is not ported yet; falling back to files",
@@ -613,6 +893,32 @@ impl<T: Transport> Server<T> {
                     self.on_peer_removed(ev.peer_id);
                 }
                 _ => {}
+            }
+        }
+
+        // setIpBanned -> denyIfBanned on the banned peers
+        // (upstream Server::setIpBanned loops the clients).
+        let kicks: Vec<(u16, String)> =
+            std::mem::take(&mut self.bridge.borrow_mut().kick_requests.borrow_mut());
+        for (peer, _addr) in kicks {
+            if self.clients.contains_key(&peer) {
+                let _ = luanti_net::serverhandler::deny_access(
+                    self,
+                    peer,
+                    luanti_net::serverhandler::AccessDeniedCode::CustomString,
+                    None,
+                );
+            }
+        }
+
+        // PlayerSAO::step: `m_time_from_last_punch += dtime` (slice).
+        for (name, t) in self.time_from_last_punch.iter_mut() {
+            if let Some(player) = self.players.get(name) {
+                if let Some(sao) = &player.sao {
+                    if sao.hp > 0 {
+                        *t += dtime;
+                    }
+                }
             }
         }
 
@@ -800,35 +1106,139 @@ impl<T: Transport> Server<T> {
         Ok(Some(ret))
     }
 
-    /// ObjectRef-less placer shim for `core.item_place`: the methods the
-    /// builtin path calls (`get_player_name`, `get_player_control`,
-    /// `get_pos` in node coords).
-    fn placer_shim(&self, lua: &mlua::Lua, peer_id: u16) -> Option<mlua::Table> {
-        const BS: f32 = 10.0;
+    /// Sync one player's SAO slice into the ObjectStore (upstream: the ref
+    /// userdata points straight at the live `PlayerSAO`; the port snapshots
+    /// before each dispatch and applies writes back afterwards). Returns the
+    /// object id (= peer id) on success.
+    fn sync_player_object(&self, peer_id: u16) -> Option<u16> {
         let name = self.get_player_name(peer_id)?;
-        let pos = self
-            .player_sao_view(peer_id)
-            .map(|s| s.eye_position);
-        let (px, py, pz) = match pos {
-            Some(p) => (p.x as f64 / BS as f64, p.y as f64 / BS as f64, p.z as f64 / BS as f64),
-            None => (0.0, 0.0, 0.0),
+        let view = self.player_sao_view(peer_id)?;
+        let itemstring = self
+            .wielded_item(peer_id)
+            .map(|(_, st)| st.name.clone())
+            .unwrap_or_default();
+        let mut store = self.objects.borrow_mut();
+        let b = store.entry(peer_id).or_insert_with(|| ObjectBacking::player(peer_id, &name));
+        b.kind = ObjectKind::Player { peer_id, name: name.clone() };
+        b.pos = [view.base_position.x, view.base_position.y, view.base_position.z];
+        b.hp = view.hp;
+        b.pitch = 0.0;
+        b.wielded_now = itemstring;
+        Some(peer_id)
+    }
+
+    /// The ObjectRef value for a synced player (nil when not online).
+    fn player_ref_value(&self, peer_id: u16) -> mlua::Value {
+        if self.sync_player_object(peer_id).is_none() {
+            return mlua::Value::Nil;
+        }
+        match make_object_ref(&self.base.lua(), &self.objects, peer_id) {
+            Ok(t) => mlua::Value::Table(t),
+            Err(_) => mlua::Value::Nil,
+        }
+    }
+
+    /// Apply the ObjectStore writes a callback made against `object_id`
+    /// (upstream: the ref methods write straight through the SAO pointer).
+    /// `set_hp` goes through `PlayerSAO::setHPRaw` semantics; the
+    /// `add_player_velocity` event maps to `Server::SendPlayerSpeed`'
+    /// TOCLIENT_PLAYER_SPEED packet; wielded writes land in the inventory.
+    fn apply_object_changes(&mut self, object_id: u16) {
+        let events: Vec<String> = match self.objects.borrow_mut().get_mut(&object_id) {
+            Some(b) => {
+                let events = std::mem::take(&mut b.events);
+                events
+            }
+            None => return,
         };
-        let shim_fn: mlua::Function = lua
-            .load(
-                r#"
-                local name, px, py, pz = ...
-                return {
-                    get_player_name = function() return name end,
-                    get_player_control = function() return { sneak = false } end,
-                    get_pos = function() return { x = px, y = py, z = pz } end,
-                    is_player = function() return true end,
+        for e in events {
+            if let Some(hp_s) = e.strip_prefix("set_hp:") {
+                let hp = hp_s.parse::<i32>().ok();
+                if let Some(hp) = hp {
+                    let name = self.get_player_name(object_id);
+                    if let Some(name) = name {
+                        if let Some(player) = self.players.get_mut(&name) {
+                            if let Some(sao) = player.sao.as_mut() {
+                                sao.set_hp_raw(hp.clamp(0, u16::MAX as i32) as u16);
+                            }
+                        }
+                    }
                 }
-                "#,
-            )
-            .set_name("=placer_shim")
-            .into_function()
-            .ok()?;
-        shim_fn.call((name, px, py, pz)).ok()
+                self.ref_events.push((object_id, e.clone()));
+            } else if e == "set_pos" || e == "move_to" {
+                // Position writes: pull the store pos into the SAO.
+                let pos = self.objects.borrow().get(&object_id).map(|b| b.pos);
+                if let Some(pos) = pos {
+                    let name = self.get_player_name(object_id);
+                    if let Some(name) = name {
+                        if let Some(player) = self.players.get_mut(&name) {
+                            if let Some(sao) = player.sao.as_mut() {
+                                sao.set_base_position(luanti_map::irr_math::V3f::new(
+                                    pos[0], pos[1], pos[2],
+                                ));
+                            }
+                        }
+                    }
+                }
+                self.ref_events.push((object_id, e.clone()));
+            } else if e.starts_with("add_player_velocity:") {
+                // TOCLIENT_PLAYER_SPEED (0x2B): v3f added_vel.
+                let vals: Vec<f32> = e
+                    .split(':')
+                    .nth(1)
+                    .unwrap_or("")
+                    .split(',')
+                    .filter_map(|v| v.trim().parse::<f32>().ok())
+                    .collect();
+                if vals.len() == 3 {
+                    let mut pkt = NetworkPacket::new(0x2B);
+                    pkt.put_v3f32(NetV3f::new(vals[0], vals[1], vals[2]));
+                    let data = pkt.old_forge_packet();
+                    self.send_packet(object_id, &data);
+                }
+                self.ref_events.push((object_id, e.clone()));
+            } else {
+                self.ref_events.push((object_id, e.clone()));
+            }
+        }
+        // Wielded write (upstream `setWieldedItem` on the SAO).
+        let wielded = self.objects.borrow_mut().get_mut(&object_id).and_then(|b| b.wielded.take());
+        if let Some(itemstring) = wielded {
+            self.set_wielded_itemstring(object_id, &itemstring);
+        }
+    }
+
+    /// `ObjectRef::set_wielded_item` backend: parse the itemstring into the
+    /// wielded slot (the same inventory path `apply_returned_stack` uses).
+    fn set_wielded_itemstring(&mut self, peer_id: u16, itemstring: &str) {
+        let Some((idx, _)) = self.wielded_item(peer_id) else {
+            return;
+        };
+        let bad = {
+            let itemdef = self.registries.borrow();
+            let mut stack = InvItemStack::new("", 0, 0, &itemdef.itemdef);
+            let ok = stack
+                .de_serialize_str(itemstring, Some(&itemdef.itemdef))
+                .is_ok();
+            (ok, stack)
+        };
+        if !bad.0 {
+            self.warn(&format!("set_wielded_item: bad item string {itemstring:?}"));
+            return;
+        }
+        let stack = bad.1;
+        let name = self.get_player_name(peer_id);
+        if let Some(name) = name {
+            if let Some(player) = self.players.get_mut(&name) {
+                if let Some(list) = player.inventory.get_list_mut("main") {
+                    if (idx as u32) < list.get_size() {
+                        list.change_item(idx as u32, &stack);
+                    }
+                }
+                player.m_dirty = true;
+            }
+        }
+        self.send_player_inventory(peer_id, true, false);
     }
 
     fn player_sao_view(&self, peer_id: u16) -> Option<SaoView> {
@@ -1199,6 +1609,8 @@ impl<T: Transport> Server<T> {
                     .online
                     .borrow_mut()
                     .retain(|n| *n != client.name);
+                self.bridge.borrow_mut().players_info.borrow_mut().remove(&client.name);
+                self.objects.borrow_mut().remove(&peer_id);
             }
         }
     }
@@ -1306,6 +1718,7 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
             }
             ClientStateEvent::AuthAccept => {
                 let name = client.name.clone();
+                let client_addr = client.addr_s.clone();
                 if !name.is_empty() {
                     let peer = peer_id;
                     let mut new_player: Option<RemotePlayer> = None;
@@ -1326,12 +1739,18 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
                         p.inventory.add_list("craftpreview", 1);
                         self.players.insert(name.clone(), p);
                     }
-                    // Online set for core.player_exists (env->getPlayer).
+                    // Online set for core.player_exists (env->getPlayer)
+                    // and the peer/address map for core.ban_player.
+                    let addr = client_addr;
                     let bridge = self.bridge.borrow_mut();
                     let mut online = bridge.online.borrow_mut();
                     if !online.contains(&name) {
                         online.push(name.clone());
                     }
+                    bridge
+                        .players_info
+                        .borrow_mut()
+                        .insert(name.clone(), (peer_id, addr));
                 }
                 // Upstream clientiface: AuthAccept moves the client to
                 // CS_AwaitingInit2 (it becomes Active only on ClientReady).
@@ -1358,11 +1777,24 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
         self.clients.get(&peer_id).map(|c| c.net_proto).unwrap_or(0)
     }
 
-    fn deny_if_banned(&self, peer_id: u16) -> bool {
-        // ban.{h,cpp} is not ported in this wave: no bans exist, so no
-        // client is ever denied. (Documented omission.)
-        let _ = peer_id;
-        false
+    fn deny_if_banned(&mut self, peer_id: u16) -> Option<String> {
+        // `Server::denyIfBanned` (server.cpp): the cached client address
+        // against the ban manager; the deny packet + disconnect ride the
+        // caller's `deny_access`.
+        let addr = self.clients.get(&peer_id)?.addr_s.clone();
+        use luanti_map::ban::BanDatabase as _;
+        let (banned, ban_name) = {
+            let mut ban = self.ban.borrow_mut();
+            (ban.is_ip_banned(&addr), ban.get_ban_name(&addr))
+        };
+        if !banned {
+            return None;
+        }
+        let ban_name = ban_name.unwrap_or_default();
+        self.warn(&format!(
+            "Server: A banned client tried to connect from {addr}; banned name was {ban_name}"
+        ));
+        Some(format!("Your IP is banned. Banned name was {ban_name}"))
     }
 
     fn set_client_cached_address(&mut self, peer_id: u16, addr_s: &str) {
@@ -1563,8 +1995,27 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
     }
 
     fn send_movement(&mut self, peer_id: u16) {
-        let _ = peer_id;
-        self.record_unported("TOCLIENT_MOVE");
+        // `Server::SendMovement` (server.cpp): twelve plain f32 values from
+        // the movement settings (upstream defaultsettings.cpp defaults).
+        let get = |s: &UtilSettings, k: &str, d: f32| s.get_float_no_ex(k).unwrap_or(d);
+        let st = &self.settings;
+        let pkt = ToClientMovement {
+            values: [
+                get(st, "movement_acceleration_default", 3.0),
+                get(st, "movement_acceleration_air", 2.0),
+                get(st, "movement_acceleration_fast", 10.0),
+                get(st, "movement_speed_walk", 4.0),
+                get(st, "movement_speed_crouch", 1.65),
+                get(st, "movement_speed_fast", 7.5),
+                get(st, "movement_speed_climb", 3.0),
+                get(st, "movement_speed_jump", 6.5),
+                get(st, "movement_liquid_fluidity", 1.0),
+                get(st, "movement_liquid_fluidity_smooth", 0.5),
+                get(st, "movement_liquid_sink", 2.5),
+                get(st, "movement_gravity", 9.81),
+            ],
+        };
+        self.send_packet(peer_id, &pkt.serialize());
     }
 
     fn send_time_of_day(&mut self, peer_id: u16) {
@@ -1576,8 +2027,21 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
     }
 
     fn send_csm_restriction_flags(&mut self, peer_id: u16) {
-        let _ = peer_id;
-        self.record_unported("TOCLIENT_CSM_RESTRICTION_FLAGS");
+        // `Server::SendCSMRestrictionFlags` (server.cpp): `m_csm_restriction_flags`
+        // (u64) + `m_csm_restriction_noderange` (u32) from the settings
+        // (upstream defaults: flags 62, noderange 0).
+        let flags = self
+            .settings
+            .get_no_ex("csm_restriction_flags")
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(62);
+        let noderange = self
+            .settings
+            .get_no_ex("csm_restriction_noderange")
+            .and_then(|s| s.parse::<u32>().ok())
+            .unwrap_or(0);
+        let pkt = ToClientCsmRestrictionFlags { flags, noderange };
+        self.send_packet(peer_id, &pkt.serialize());
     }
 
     fn get_player_name(&self, peer_id: u16) -> Option<String> {
@@ -1973,8 +2437,9 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
             node_table(lua, &name, &full),
             pointed_table(lua, pointed),
         );
+        let puncher = self.player_ref_value(peer_id);
         let args: Vec<mlua::Value> = match built {
-            (Ok(p), Ok(n), Ok(pt)) => vec![mlua::Value::Table(p), mlua::Value::Table(n), mlua::Value::Nil, mlua::Value::Table(pt)],
+            (Ok(p), Ok(n), Ok(pt)) => vec![mlua::Value::Table(p), mlua::Value::Table(n), puncher, mlua::Value::Table(pt)],
             (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => {
                 self.warn(&format!("node_on_punch: arg build failed: {e}"));
                 return;
@@ -1983,6 +2448,7 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
         if let Err(e) = self.call_item_callback(&name, "on_punch", args) {
             self.warn(&format!("node_on_punch: {}", e.message));
         }
+        self.apply_object_changes(peer_id);
     }
 
     fn node_on_dig(&mut self, peer_id: u16, pos: NetV3s16, node: NodeView) {
@@ -1998,8 +2464,9 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
             table3(lua, pos.x, pos.y, pos.z),
             node_table(lua, &name, &full),
         );
+        let digger = self.player_ref_value(peer_id);
         let args: Vec<mlua::Value> = match built {
-            (Ok(p), Ok(n)) => vec![mlua::Value::Table(p), mlua::Value::Table(n), mlua::Value::Nil],
+            (Ok(p), Ok(n)) => vec![mlua::Value::Table(p), mlua::Value::Table(n), digger],
             (Err(e), _) | (_, Err(e)) => {
                 self.warn(&format!("node_on_dig: arg build failed: {e}"));
                 return;
@@ -2008,6 +2475,7 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
         if let Err(e) = self.call_item_callback(&name, "on_dig", args) {
             self.warn(&format!("node_on_dig: {}", e.message));
         }
+        self.apply_object_changes(peer_id);
     }
 
     fn no_cheat_dig_start(&mut self, peer_id: u16, pos: NetV3s16) {
@@ -2110,7 +2578,7 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
         };
         let itemname = stack.name.clone();
         let lua = self.base.lua();
-        let placer = self.placer_shim(lua, peer_id);
+        let placer = self.player_ref_value(peer_id);
         let Ok(stack_value) = itemstack_table(lua, &stack) else {
             self.warn("item_on_place: stack build failed");
             return false;
@@ -2118,10 +2586,9 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
         let Ok(pointed_value) = pointed_table(lua, pointed) else {
             return false;
         };
-        let placer_value = placer.map(mlua::Value::Table).unwrap_or(mlua::Value::Nil);
         let args: Vec<mlua::Value> = vec![
             mlua::Value::Table(stack_value),
-            placer_value,
+            placer,
             mlua::Value::Table(pointed_value),
         ];
         let ret = match self.call_item_callback(&itemname, "on_place", args) {
@@ -2133,11 +2600,12 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
             }
         };
         self.apply_returned_stack(peer_id, idx, ret);
+        self.apply_object_changes(peer_id);
         true
     }
 
     fn item_on_use(&mut self, peer_id: u16, pointed: &PointedThing) -> bool {
-        // `ScriptApiItem::item_OnUse` with an ObjectRef-less user (nil).
+        // `ScriptApiItem::item_OnUse` with a real player ObjectRef.
         let Some((idx, stack)) = self.wielded_item(peer_id) else {
             return false;
         };
@@ -2149,9 +2617,10 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
         let Ok(pointed_value) = pointed_table(lua, pointed) else {
             return false;
         };
+        let user = self.player_ref_value(peer_id);
         let args: Vec<mlua::Value> = vec![
             mlua::Value::Table(stack_value),
-            mlua::Value::Nil,
+            user,
             mlua::Value::Table(pointed_value),
         ];
         let ret = match self.call_item_callback(&itemname, "on_use", args) {
@@ -2163,11 +2632,12 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
             }
         };
         self.apply_returned_stack(peer_id, idx, ret);
+        self.apply_object_changes(peer_id);
         true
     }
 
     fn item_on_secondary_use(&mut self, peer_id: u16, pointed: &PointedThing) -> bool {
-        // `ScriptApiItem::item_OnSecondaryUse` with an ObjectRef-less user.
+        // `ScriptApiItem::item_OnSecondaryUse` with a real player ObjectRef.
         let Some((idx, stack)) = self.wielded_item(peer_id) else {
             return false;
         };
@@ -2179,9 +2649,10 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
         let Ok(pointed_value) = pointed_table(lua, pointed) else {
             return false;
         };
+        let user = self.player_ref_value(peer_id);
         let args: Vec<mlua::Value> = vec![
             mlua::Value::Table(stack_value),
-            mlua::Value::Nil,
+            user,
             mlua::Value::Table(pointed_value),
         ];
         let ret = match self.call_item_callback(&itemname, "on_secondary_use", args) {
@@ -2193,17 +2664,91 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
             }
         };
         self.apply_returned_stack(peer_id, idx, ret);
+        self.apply_object_changes(peer_id);
         true
     }
 
     fn right_click_object(&mut self, peer_id: u16, object_id: u16) {
-        let _ = (peer_id, object_id);
-        self.record_unported("entity right-click Lua callbacks");
+        // `pointed_object->rightClick(playersao)` (serverpackethandler.cpp
+        // INTERACT_PLACE over a pointed object): the LuaEntitySAO dispatches
+        // `entity:on_rightclick(clicker)` through the script hooks.
+        self.sync_player_object(peer_id);
+        let mut env = self.env.borrow_mut();
+        let Some(sao) = env.get_active_object_rc(object_id) else {
+            return;
+        };
+        let clicker = env.get_active_object_rc(peer_id);
+        let mut env_ref = &mut *env;
+        sao.borrow_mut().right_click(env_ref, clicker.as_ref());
     }
 
-    fn punch_object(&mut self, peer_id: u16, object_id: u16, pointed: &PointedThing) {
-        let _ = (peer_id, object_id, pointed);
-        self.record_unported("entity punch Lua callbacks");
+    fn punch_object(&mut self, peer_id: u16, object_id: u16, _pointed: &PointedThing) {
+        // `Server::handleCommand_Interact` INTERACT_START_DIGGING over a
+        // pointed object (serverpackethandler.cpp): tool caps from the
+        // wielded item, direction from the puncher's eye to the object,
+        // `pointed_object->punch(dir, toolcap, playersao, time, wear)`, then
+        // the returned wear onto the wielded slot.
+        self.sync_player_object(peer_id);
+        let (tool, hand) = {
+            let itemdef = self.registries.borrow();
+            let (tool, hand) = self.wielded_and_hand(peer_id, &itemdef.itemdef);
+            (tool.clone(), hand.clone())
+        };
+        let toolcap = {
+            let itemdef = self.registries.borrow();
+            tool.get_tool_capabilities(&itemdef.itemdef, Some(&hand))
+        };
+        let initial_wear = tool.wear;
+        let name = self.get_player_name(peer_id);
+        let tflp = name
+            .as_ref()
+            .and_then(|n| self.time_from_last_punch.get(n).copied())
+            .unwrap_or(0.0);
+
+        let mut env = self.env.borrow_mut();
+        let Some(sao) = env.get_active_object_rc(object_id) else {
+            return;
+        };
+        let puncher = env.get_active_object_rc(peer_id);
+        let dir = {
+            let obj_pos = sao.borrow().get_base_position();
+            let eye = self
+                .player_sao_view(peer_id)
+                .map(|v| v.eye_position)
+                .unwrap_or(NetV3f::new(obj_pos.x, obj_pos.y, obj_pos.z));
+            let dx = obj_pos.x - eye.x;
+            let dy = obj_pos.y - eye.y;
+            let dz = obj_pos.z - eye.z;
+            let len = (dx * dx + dy * dy + dz * dz).sqrt();
+            if len > 0.0001 {
+                luanti_map::irr_math::V3f::new(dx / len, dy / len, dz / len)
+            } else {
+                luanti_map::irr_math::V3f::new(0.0, 0.0, 1.0)
+            }
+        };
+        let wear = {
+            let mut env_ref = &mut *env;
+            let mut sao_ref = sao.borrow_mut();
+            sao_ref.punch(env_ref, dir, &toolcap, puncher.as_ref(), tflp, initial_wear)
+        };
+        // PlayerSAO::resetTimeFromLastPunch
+        if let Some(n) = name {
+            self.time_from_last_punch.insert(n, 0.0);
+        }
+        drop(env);
+        // Callback may have changed the item: re-read and add the wear
+        // (upstream `selected_item.addWear(wear, m_itemdef)`).
+        if let Some((_, mut stack)) = self.wielded_item(peer_id) {
+            let changed = {
+                let itemdef = self.registries.borrow();
+                stack.add_wear(wear as i32, &itemdef.itemdef)
+            };
+            if changed {
+                let itemstring = itemstack_itemstring(&stack);
+                self.set_wielded_itemstring(peer_id, &itemstring);
+            }
+        }
+        self.apply_object_changes(peer_id);
     }
 
     fn set_time_from_building(&mut self, peer_id: u16, value: f32) {

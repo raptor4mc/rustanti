@@ -8,4 +8,5 @@ pub mod l_env;
 pub mod l_inventory;
 pub mod l_item;
 pub mod l_item_stack;
+pub mod l_object;
 pub mod s_base;

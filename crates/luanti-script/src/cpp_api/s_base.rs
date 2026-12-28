@@ -108,6 +108,9 @@ pub struct ScriptApiBase {
 	registry: Rc<RefCell<CallbackRegistry>>,
 	content: crate::cpp_api::l_item::ContentRegistriesHandle,
 	env_cell: Rc<crate::cpp_api::l_env::EnvIfaceCell>,
+	/// The shared ObjectRef backing map (`l_object.rs`); every ref table of
+	/// this state reads/writes it.
+	object_store: crate::cpp_api::l_object::ObjectStore,
 	read_node: crate::cpp_api::l_env::NodeConversionSlot,
 	push_node: crate::cpp_api::l_env::NodeConversionSlot,
 	inventories: Rc<RefCell<crate::cpp_api::l_inventory::ServerInventoryMgr>>,
@@ -156,6 +159,7 @@ impl ScriptApiBase {
 			env_cell: crate::cpp_api::l_env::EnvIfaceCell::new(Rc::new(
 				RefCell::new(crate::cpp_api::l_env::NullEnv),
 			)),
+			object_store: Rc::new(RefCell::new(std::collections::BTreeMap::new())),
 			read_node: Rc::new(RefCell::new(None)),
 			push_node: Rc::new(RefCell::new(None)),
 			inventories: Rc::new(RefCell::new(
@@ -169,6 +173,11 @@ impl ScriptApiBase {
 
 	pub fn lua(&self) -> &Lua {
 		&self.lua
+	}
+
+	/// The ObjectRef backing map shared by every ref table of this state.
+	pub fn object_store(&self) -> crate::cpp_api::l_object::ObjectStore {
+		self.object_store.clone()
 	}
 
 	pub fn clock(&self) -> Rc<RefCell<SimClock>> {
@@ -495,6 +504,7 @@ impl ScriptApiBase {
 			&core,
 			&self.env_cell,
 			&self.content,
+			&self.object_store.clone(),
 			&self.read_node,
 			&self.push_node,
 		)?;
