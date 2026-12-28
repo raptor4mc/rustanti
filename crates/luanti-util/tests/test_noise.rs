@@ -10,7 +10,7 @@ use luanti_util::vector::V3f;
 fn unwrap_t<T, E: std::fmt::Debug>(r: Result<T, E>) -> T {
     match r {
         Ok(v) => v,
-        Err(e) => panic!("{{e:?}}"),
+        Err(e) => panic!("{e:?}"),
     }
 }
 

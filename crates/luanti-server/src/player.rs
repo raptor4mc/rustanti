@@ -475,7 +475,7 @@ impl PlayerServer {
         pkt.put_u16(1);
         let _ = pkt.put_string16(playername.as_bytes());
         let list = pkt.old_forge_packet();
-        self.send_to_all(list, ClientState::InitDone);
+        self.send_to_all(&list, ClientState::InitDone);
 
         Some(sao_id)
     }
@@ -535,9 +535,9 @@ impl PlayerServer {
         self.sent.push((peer_id, data.to_vec()));
     }
 
-    pub fn send_to_all(&mut self, data: Vec<u8>, state_min: ClientState) {
+    pub fn send_to_all(&mut self, data: &[u8], state_min: ClientState) {
         for peer_id in self.clients.get_client_ids(state_min) {
-            self.push_sent(peer_id, &data);
+            self.push_sent(peer_id, data);
         }
     }
 
@@ -758,7 +758,7 @@ impl PlayerServer {
 
         let line = format!("<{name}> {text}");
         let data = chat_message_packet("", &line, CHATMESSAGE_TYPE_SYSTEM, self.now_s as u64);
-        self.send_to_all(data, ClientState::InitDone);
+        self.send_to_all(&data, ClientState::InitDone);
         self.chat_log.push((0, CHATMESSAGE_TYPE_SYSTEM, line.clone()));
         None
     }

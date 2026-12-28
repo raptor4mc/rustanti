@@ -449,6 +449,17 @@ impl RenderBackend for VulkanBackend {
         Err(RenderError::BackendUnavailable("device path (no GPU on this machine)".into()))
     }
 
+    fn update_buffer(
+        &mut self,
+        _handle: BufferHandle,
+        _offset: u64,
+        _data: &[u8],
+    ) -> Result<(), RenderError> {
+        // Same as `upload_buffer`: allocation belongs to the device path,
+        // which fails honestly without a GPU.
+        Err(RenderError::BackendUnavailable("device path (no GPU on this machine)".into()))
+    }
+
     fn build_pipeline(&mut self, desc: &PipelineDesc) -> Result<PipelineHandle, RenderError> {
         // Fixed-function states are derived here (the pure, tested part);
         // shader compilation needs the runtime compiler, so failure is a

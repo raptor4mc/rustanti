@@ -390,10 +390,7 @@ impl luanti_map::serveractiveobject::ServerEnvironmentScript for ScriptBridge {
     fn luaentity_get_staticdata(&mut self, id: u16) -> Option<String> {
         let ctx = self.ctx.borrow().as_ref().cloned()?;
         let inst = ctx.entity_instance(id)?;
-        let cb: mlua::Function = match inst.get("get_staticdata").ok() {
-            Some(cb) => cb,
-            None => return None,
-        };
+        let cb: mlua::Function = inst.get("get_staticdata").ok()?;
         let ref_value = ctx.object_ref(id);
         let ret: mlua::Result<Option<mlua::String>> = cb.call((mlua::Value::Table(inst), ref_value));
         match ret {
@@ -623,7 +620,8 @@ pub struct Server<T: Transport> {
     /// Media names requested by clients (unknown with the empty media set).
     pub media_unknown_requests: Vec<String>,
     /// Player names whose join fired (upstream `on_joinplayer`; the script
-    /// callback itself is not wired to Lua yet).
+    /// callback fires from `on_client_ready` with the player ObjectRef and
+    /// the stored last-login timestamp).
     pub on_joinplayer_log: Vec<String>,
     /// Per-player dig-anticheat state (upstream `PlayerSAO` `LagPool` +
     /// `m_nocheat_dig_*`; see `interact.rs`).
@@ -743,6 +741,10 @@ impl<T: Transport> Server<T> {
                 .get_no_ex("singleplayer")
                 .map(|s| s == "true" || s == "1")
                 .unwrap_or(false),
+            status_game: RefCell::new(String::new()),
+            uptime_secs: RefCell::new(0),
+            motd: RefCell::new(settings.get_no_ex("motd").unwrap_or_default()),
+            max_lag: RefCell::new(0.1),
         }));
 
         // Script engine.
@@ -766,6 +768,13 @@ impl<T: Transport> Server<T> {
         // Mod storage API must exist before builtin boot wraps it.
         install_mod_storage_api(&base, mod_storage.clone())
             .map_err(|e| ServerError(format!("mod storage install failed: {}", e.message)))?;
+
+        // core_auth must exist before boot: `builtin/game/auth.lua` captures
+        // `local core_auth = core.auth` at load time and the builtin
+        // on_joinplayer chain records the last login through it (upstream
+        // registers the Lua API before the builtin scripts run).
+        lua_api::install_auth(&base, bridge.clone())
+            .map_err(|e| ServerError(format!("auth lua api install failed: {}", e.message)))?;
 
         // Boot builtin (INIT = "game").
         boot_builtin(&base, &builtin, BuiltinMode::Game)
@@ -802,6 +811,11 @@ impl<T: Transport> Server<T> {
             }
         }
         gamespec.addon_mods_paths = addon_paths;
+
+        // Status-line game name (upstream: `m_gamespec.title` if set, else
+        // the id; the port's GameSpec carries the id) for
+        // `core.get_server_status` / `getStatusString`.
+        bridge.borrow_mut().status_game.replace(gamespec.id.clone());
 
         if !Path::new(&gamespec.gamemods_path).is_dir() {
             return Err(ServerError(format!(
@@ -1186,7 +1200,7 @@ impl<T: Transport> Server<T> {
         if self.sync_player_object(peer_id).is_none() {
             return mlua::Value::Nil;
         }
-        match make_object_ref(&self.base.lua(), &self.objects, peer_id) {
+        match make_object_ref(self.base.lua(), &self.objects, peer_id) {
             Ok(t) => mlua::Value::Table(t),
             Err(_) => mlua::Value::Nil,
         }
@@ -1205,10 +1219,7 @@ impl<T: Transport> Server<T> {
 
     fn apply_object_changes_inner(&mut self, object_id: u16) {
         let events: Vec<String> = match self.objects.borrow_mut().get_mut(&object_id) {
-            Some(b) => {
-                let events = std::mem::take(&mut b.events);
-                events
-            }
+            Some(b) => std::mem::take(&mut b.events),
             None => return,
         };
         for e in events {
@@ -1703,8 +1714,12 @@ impl<T: Transport> Server<T> {
         let mut player = RemotePlayer::new(name);
         if !self.player_db.borrow_mut().load_player(&mut player) {
             // New player: a default PlayerSAO is required by the player
-            // persistence layer (upstream spawns one in addPlayer).
-            player.set_player_sao(Default::default());
+            // persistence layer (upstream spawns one in addPlayer). The
+            // PlayerSAO constructor seeds `m_hp = m_prop.hp_max` (the
+            // ObjectProperties default is 1), not 0.
+            let mut sao = luanti_map::remoteplayer::PlayerSao::default();
+            sao.set_hp_raw(1);
+            player.set_player_sao(sao);
         }
         // Upstream `Player` constructor: the default inventory lists (only
         // for players that don't carry them from the database).
@@ -1867,6 +1882,9 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
                     if !online.contains(&name) {
                         online.push(name.clone());
                     }
+                    // Status-line sync (uptime + max lag estimate).
+                    *bridge.uptime_secs.borrow_mut() = self.uptime as u64;
+                    *bridge.max_lag.borrow_mut() = self.env.borrow().get_max_lag_estimate();
                     bridge
                         .players_info
                         .borrow_mut()
@@ -3062,8 +3080,41 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
         }
         self.send_packet(peer_id, &pkt.old_forge_packet());
 
-        // `on_joinplayer` script callback is not wired to Lua yet
-        // (documented omission); record the join for observability.
+        // `on_joinplayer` script callback (upstream
+        // `ScriptApiServer::on_joinplayer(playersao, last_login)`): fire the
+        // registered callbacks with the player ObjectRef and the stored
+        // last-login timestamp (0 when the account has never logged in).
+        let last_login = self
+            .auth_db
+            .borrow_mut()
+            .get_auth(&name)
+            .map(|e| e.last_login)
+            .unwrap_or(0);
+        // Status-line inputs the builtin join callback reads.
+        {
+            let bridge = self.bridge.borrow_mut();
+            *bridge.uptime_secs.borrow_mut() = self.uptime as u64;
+            *bridge.max_lag.borrow_mut() = self.env.borrow().get_max_lag_estimate();
+        }
+        let player_ref = self.player_ref_value(peer_id);
+        let lua = self.base.lua();
+        let hook = lua
+            .load(
+                r#"
+                local player, last_login = ...
+                if core.registered_on_joinplayers then
+                    core.run_callbacks(core.registered_on_joinplayers, 0, player, last_login)
+                end
+                "#,
+            )
+            .set_name("=on_joinplayer");
+        if let Err(e) = hook.call::<()>((player_ref, mlua::Value::Integer(last_login))) {
+            self.warn(&format!(
+                "on_joinplayer: {}",
+                luanti_script::common::c_internal::lua_error_to_string(e)
+            ));
+        }
+        // Record the join for observability.
         self.on_joinplayer_log.push(name);
     }
 

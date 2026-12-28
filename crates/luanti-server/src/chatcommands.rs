@@ -137,6 +137,11 @@ mod tests {
         // recorder observes the builtin handlers.
         let bridge = Rc::new(RefCell::new(
             crate::lua_api::LuaServerBridge {
+                // new status-line fields default here (test-only bridge)
+                status_game: RefCell::new(String::new()),
+                uptime_secs: RefCell::new(0),
+                motd: RefCell::new(String::new()),
+                max_lag: RefCell::new(0.0),
                 auth_db: Rc::new(RefCell::new(luanti_map::auth_db::AuthDatabaseFiles::new(
                     std::path::Path::new("/tmp/world"),
                 ))),

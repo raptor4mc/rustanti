@@ -310,6 +310,17 @@ struct CachedBlock {
     bounds_max: [f32; 3],
 }
 
+/// The persistent HUD geometry buffers: created once, updated in place each
+/// frame and re-created only when a payload outgrows the current allocation
+/// (`RenderBackend::update_buffer`; upstream redraws its HUD elements each
+/// frame into long-lived buffers).
+struct HudBufferCache {
+    vertex: BufferHandle,
+    index: BufferHandle,
+    vertex_capacity: u64,
+    index_capacity: u64,
+}
+
 /// The client render bridge: per-block buffer cache + frame submission.
 pub struct ClientRenderer {
     backend: Box<dyn RenderBackend>,
@@ -319,7 +330,7 @@ pub struct ClientRenderer {
     depth: TextureHandle,
     world_pipeline: PipelineHandle,
     hud_pipeline: PipelineHandle,
-    hud_buffers: Option<(BufferHandle, BufferHandle, u64, u64)>,
+    hud_buffers: Option<HudBufferCache>,
     blocks: HashMap<V3s16, CachedBlock>,
 }
 
@@ -511,20 +522,38 @@ impl ClientRenderer {
             })?;
             return self.backend.end_pass();
         }
-        // Fresh payload every frame (hotbar colors change): the trait's
-        // upload is create+upload combined, so a small buffer pair is
-        // allocated per HUD pass (upstream redraws its HUD elements each
-        // frame too; persistent-buffer reuse is a backend-slice follow-up).
-        let vbuf = self.backend.upload_buffer(
-            &BufferDesc { usage: BufferUsage::Geometry, size_bytes: vertices.len() as u64 },
-            &vertices,
-        )?;
+        // Persistent HUD buffers: update in place, re-create only when the
+        // payload outgrows the current allocation (see `HudBufferCache`).
         let index_bytes: Vec<u8> = indices.iter().flat_map(|i| i.to_le_bytes()).collect();
-        let ibuf = self.backend.upload_buffer(
-            &BufferDesc { usage: BufferUsage::Geometry, size_bytes: index_bytes.len() as u64 },
-            &index_bytes,
-        )?;
-        self.hud_buffers = Some((vbuf, ibuf, vertices.len() as u64, index_bytes.len() as u64));
+        match &mut self.hud_buffers {
+            Some(cache)
+                if vertices.len() as u64 <= cache.vertex_capacity
+                    && index_bytes.len() as u64 <= cache.index_capacity =>
+            {
+                self.backend.update_buffer(cache.vertex, 0, &vertices)?;
+                self.backend.update_buffer(cache.index, 0, &index_bytes)?;
+            }
+            _ => {
+                let vbuf = self.backend.upload_buffer(
+                    &BufferDesc { usage: BufferUsage::Geometry, size_bytes: vertices.len() as u64 },
+                    &vertices,
+                )?;
+                let ibuf = self.backend.upload_buffer(
+                    &BufferDesc { usage: BufferUsage::Geometry, size_bytes: index_bytes.len() as u64 },
+                    &index_bytes,
+                )?;
+                self.hud_buffers = Some(HudBufferCache {
+                    vertex: vbuf,
+                    index: ibuf,
+                    vertex_capacity: vertices.len() as u64,
+                    index_capacity: index_bytes.len() as u64,
+                });
+            }
+        }
+        let (vbuf, ibuf) = match &self.hud_buffers {
+            Some(cache) => (cache.vertex, cache.index),
+            None => unreachable!("HUD buffers are always set after the upload"),
+        };
         self.backend.begin_pass(&RenderPassBegin {
             color: self.color,
             color_format: TextureFormat::Rgba8Unorm,

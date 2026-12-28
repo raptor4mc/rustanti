@@ -696,7 +696,7 @@ fn test_sanitize_dir_name() {
 fn test_is_block_in_sight() {
     fn test1(data: &[luanti_util::vector::V3s16]) {
         let range = BS * MAP_BLOCKSIZE as f32 * 4.0;
-        let mut fov = 72.0f32 * DEGTORAD;
+        let fov = 72.0f32 * DEGTORAD;
         let cam_pos = V3f::new(data[0].x as f32, data[0].y as f32, data[0].z as f32);
         let cam_dir = V3f::new(data[1].x as f32, data[1].y as f32, data[1].z as f32);
         assert!(is_block_in_sight(data[2], cam_pos, cam_dir, fov, range, None));
@@ -755,7 +755,7 @@ fn test_is_block_in_sight() {
 
     {
         let range = BS * MAP_BLOCKSIZE as f32 * 2.0;
-        let mut fov = 72.0f32 * DEGTORAD;
+        let fov = 72.0f32 * DEGTORAD;
         let cam_pos = V3f::new(-(MAP_BLOCKSIZE as f32 - 1.0) * BS, 0.0, 0.0);
         let cam_dir = V3f::new(1.0, 0.0, 0.0);
         // we're looking at X+ but are so close to block (-1,0,0) that it

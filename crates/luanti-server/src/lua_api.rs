@@ -36,6 +36,9 @@ use luanti_net::auth::encode_srp_verifier;
 const ALG: SrpHashAlgorithm = SrpHashAlgorithm::Sha256;
 const NG: SrpNgType = SrpNgType::Ng2048;
 
+/// `g_version_string` for the `# Server:` status line (`getStatusString`).
+pub const SERVER_VERSION_STRING: &str = concat!("5.7.0-rustanti/", env!("CARGO_PKG_VERSION"));
+
 /// One queued chat send: `Some(name)` = direct send, `None` = broadcast.
 pub type ChatOutboxEntry = (Option<String>, String);
 
@@ -68,9 +71,47 @@ pub struct LuaServerBridge {
     pub kick_requests: RefCell<Vec<(u16, String)>>,
     /// `singleplayer` (upstream Server::isSingleplayer; /ban refuses).
     pub singleplayer: bool,
+    /// `m_gamespec` (title if set, else id) for `getStatusString`.
+    pub status_game: RefCell<String>,
+    /// `m_uptime_counter` (seconds; the server syncs it each step).
+    pub uptime_secs: RefCell<u64>,
+    /// `g_settings->get("motd")` for `getStatusString`.
+    pub motd: RefCell<String>,
+    /// `env->getMaxLagEstimate()` for `getStatusString`.
+    pub max_lag: RefCell<f32>,
 }
 
 impl LuaServerBridge {
+    /// `Server::getStatusString()` (server.cpp): the `# Server: ...` line
+    /// `builtin/game/misc.lua` sends to joining players. Upstream appends a
+    /// map-saving-disabled notice; the port's map layer always saves, so
+    /// that branch is never taken here.
+    pub fn get_status_string(&self) -> String {
+        let mut os = String::from("# Server: ");
+        os.push_str(&format!("version: {SERVER_VERSION_STRING}"));
+        os.push_str(&format!(" | game: {}", self.status_game.borrow()));
+        // duration_to_string(numeric.cpp): `h:mm:ss` (hours omitted when 0).
+        let secs = *self.uptime_secs.borrow();
+        let h = secs / 3600;
+        let m = (secs % 3600) / 60;
+        let s = secs % 60;
+        let dur = if h > 0 {
+            format!("{h}:{m:02}:{s:02}")
+        } else {
+            format!("{m}:{s:02}")
+        };
+        os.push_str(&format!(" | uptime: {dur}"));
+        os.push_str(&format!(" | max lag: {:.3}s", *self.max_lag.borrow()));
+        let mut names = self.online.borrow().clone();
+        names.sort();
+        os.push_str(" | clients: ");
+        os.push_str(&names.join(", "));
+        let motd = self.motd.borrow().clone();
+        if !motd.is_empty() {
+            os.push_str(&format!("\n# Server: {motd}"));
+        }
+        os
+    }
     /// Upstream `Server::checkPriv` semantics as ported in `server.rs`:
     /// the admin has everything; otherwise the auth row's privileges (or
     /// `default_privs` for unknown players) must contain the privilege or
@@ -114,6 +155,101 @@ impl ChatSenderTrait for ChatOutbox {
             .borrow_mut()
             .push((Some(name.to_string()), message.to_string()));
     }
+}
+
+/// The `core_auth` table (l_auth.cpp `core_auth`): read / create / save /
+/// delete / reload / record_login over the auth database. Installed BEFORE
+/// the builtin boot, because `builtin/game/auth.lua` captures
+/// `local core_auth = core.auth` at load time (upstream registers the Lua
+/// API before the builtin scripts run).
+pub fn install_auth(
+    base: &luanti_script::cpp_api::s_base::ScriptApiBase,
+    bridge: Rc<RefCell<LuaServerBridge>>,
+) -> luanti_script::ScriptResult<()> {
+    let lua = base.lua();
+    let core: mlua::Table = lua.globals().get("core")?;
+    // The core_auth table (l_auth.cpp `core_auth`): read / create / save /
+    // delete / reload / record_login over the auth database.
+    {
+        let auth_table = lua.create_table()?;
+        let b = bridge.clone();
+
+        auth_table.set(
+            "read",
+            lua.create_function(move |lua, name: mlua::String| -> mlua::Result<mlua::Value> {
+                let name = name.to_str()?.to_string();
+                let entry = b.borrow_mut().auth_db.borrow_mut().get_auth(&name);
+                Ok(match entry {
+                    None => mlua::Value::Nil,
+                    Some(entry) => entry_to_lua(lua, &entry)?,
+                })
+            })?,
+        )?;
+
+        let b2 = bridge.clone();
+        auth_table.set(
+            "create",
+            lua.create_function(move |_, table: mlua::Table| -> mlua::Result<bool> {
+                let mut entry = entry_from_lua(&table)?;
+                let ok = b2.borrow_mut().auth_db.borrow_mut().create_auth(&mut entry);
+                Ok(ok)
+            })?,
+        )?;
+
+        let b3 = bridge.clone();
+        auth_table.set(
+            "save",
+            lua.create_function(move |_, table: mlua::Table| -> mlua::Result<bool> {
+                let entry = entry_from_lua(&table)?;
+                let ok = b3.borrow_mut().auth_db.borrow_mut().save_auth(&entry);
+                Ok(ok)
+            })?,
+        )?;
+
+        let b4 = bridge.clone();
+        auth_table.set(
+            "delete",
+            lua.create_function(move |_, name: mlua::String| -> mlua::Result<bool> {
+                let name = name.to_str()?.to_string();
+                let ok = b4.borrow_mut().auth_db.borrow_mut().delete_auth(&name);
+                Ok(ok)
+            })?,
+        )?;
+
+        let b5 = bridge.clone();
+        auth_table.set(
+            "reload",
+            lua.create_function(move |_, ()| -> mlua::Result<()> {
+                b5.borrow_mut().auth_db.borrow_mut().reload();
+                Ok(())
+            })?,
+        )?;
+
+        let b6 = bridge.clone();
+        auth_table.set(
+            "record_login",
+            lua.create_function(move |_, name: mlua::String| -> mlua::Result<()> {
+                let name = name.to_str()?.to_string();
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs() as i64)
+                    .unwrap_or(0);
+                let guard = b6.borrow_mut();
+                let mut db = guard.auth_db.borrow_mut();
+                if let Some(mut entry) = db.get_auth(&name) {
+                    entry.last_login = now;
+                    db.save_auth(&entry);
+                }
+                Ok(())
+            })?,
+        )?;
+
+        core.set("auth", auth_table.clone())?;
+        // `core_auth` is a Lua global (builtin/game/auth.lua).
+        lua.globals().set("core_auth", auth_table)?;
+    }
+
+    Ok(())
 }
 
 /// Install the server API surface onto the booted builtin state.
@@ -226,7 +362,7 @@ pub fn install(base: &luanti_script::cpp_api::s_base::ScriptApiBase, bridge: Rc<
         core.set(
             "get_ban_description",
             lua.create_function(move |_, ip_or_name: mlua::String| -> mlua::Result<String> {
-                let desc = b.borrow().ban.borrow().get_ban_description(&ip_or_name.to_str()?.to_string());
+                let desc = b.borrow().ban.borrow().get_ban_description(ip_or_name.to_str()?.as_ref());
                 Ok(desc)
             })?,
         )?;
@@ -259,7 +395,7 @@ pub fn install(base: &luanti_script::cpp_api::s_base::ScriptApiBase, bridge: Rc<
             lua.create_function(move |_, ip_or_name: mlua::String| -> mlua::Result<bool> {
                 let bb = b.borrow();
                 let mut ban = bb.ban.borrow_mut();
-                ban.remove(&ip_or_name.to_str()?.to_string());
+                ban.remove(ip_or_name.to_str()?.as_ref());
                 let _ = ban.save();
                 Ok(true)
             })?,
@@ -273,6 +409,19 @@ pub fn install(base: &luanti_script::cpp_api::s_base::ScriptApiBase, bridge: Rc<
             "is_singleplayer",
             lua.create_function(move |_, ()| -> mlua::Result<bool> {
                 Ok(b.borrow().singleplayer)
+            })?,
+        )?;
+    }
+
+    // get_server_status(...) — l_server.cpp: `getServer(L)->getStatusString()`
+    // (`builtin/game/misc.lua` calls it with (player_name, hydrated); the
+    // upstream Lua binding reads no parameters, so both are ignored here too).
+    {
+        let b = bridge.clone();
+        core.set(
+            "get_server_status",
+            lua.create_function(move |_, _args: mlua::MultiValue| -> mlua::Result<String> {
+                Ok(b.borrow().get_status_string())
             })?,
         )?;
     }
@@ -303,87 +452,6 @@ pub fn install(base: &luanti_script::cpp_api::s_base::ScriptApiBase, bridge: Rc<
                 Ok(encode_srp_verifier(&verifier, &salt))
             })?,
         )?;
-    }
-
-    // The core_auth table (l_auth.cpp `core_auth`): read / create / save /
-    // delete / reload / record_login over the auth database.
-    {
-        let auth_table = lua.create_table()?;
-        let b = bridge.clone();
-
-        auth_table.set(
-            "read",
-            lua.create_function(move |lua, name: mlua::String| -> mlua::Result<mlua::Value> {
-                let name = name.to_str()?.to_string();
-                let entry = b.borrow_mut().auth_db.borrow_mut().get_auth(&name);
-                Ok(match entry {
-                    None => mlua::Value::Nil,
-                    Some(entry) => entry_to_lua(lua, &entry)?,
-                })
-            })?,
-        )?;
-
-        let b2 = bridge.clone();
-        auth_table.set(
-            "create",
-            lua.create_function(move |_, table: mlua::Table| -> mlua::Result<bool> {
-                let mut entry = entry_from_lua(&table)?;
-                let ok = b2.borrow_mut().auth_db.borrow_mut().create_auth(&mut entry);
-                Ok(ok)
-            })?,
-        )?;
-
-        let b3 = bridge.clone();
-        auth_table.set(
-            "save",
-            lua.create_function(move |_, table: mlua::Table| -> mlua::Result<bool> {
-                let entry = entry_from_lua(&table)?;
-                let ok = b3.borrow_mut().auth_db.borrow_mut().save_auth(&entry);
-                Ok(ok)
-            })?,
-        )?;
-
-        let b4 = bridge.clone();
-        auth_table.set(
-            "delete",
-            lua.create_function(move |_, name: mlua::String| -> mlua::Result<bool> {
-                let name = name.to_str()?.to_string();
-                let ok = b4.borrow_mut().auth_db.borrow_mut().delete_auth(&name);
-                Ok(ok)
-            })?,
-        )?;
-
-        let b5 = bridge.clone();
-        auth_table.set(
-            "reload",
-            lua.create_function(move |_, ()| -> mlua::Result<()> {
-                b5.borrow_mut().auth_db.borrow_mut().reload();
-                Ok(())
-            })?,
-        )?;
-
-        let b6 = bridge.clone();
-        auth_table.set(
-            "record_login",
-            lua.create_function(move |_, name: mlua::String| -> mlua::Result<()> {
-                let name = name.to_str()?.to_string();
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_secs() as i64)
-                    .unwrap_or(0);
-                let guard = b6.borrow_mut();
-                let mut db = guard.auth_db.borrow_mut();
-                if let Some(mut entry) = db.get_auth(&name) {
-                    entry.last_login = now;
-                    db.save_auth(&entry);
-                }
-                Ok(())
-            })?,
-        )?;
-
-        core.set("auth", auth_table.clone())?;
-        // `core_auth` is a Lua global (builtin/game/auth.lua).
-        lua.globals().set("core_auth", auth_table)?;
     }
 
     // core.add_item(pos, item) — recorded omission (item entities are a

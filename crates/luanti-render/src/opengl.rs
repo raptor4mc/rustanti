@@ -353,6 +353,31 @@ impl RenderBackend for OpenGLBackend {
         }
     }
 
+    fn update_buffer(
+        &mut self,
+        handle: BufferHandle,
+        offset: u64,
+        data: &[u8],
+    ) -> Result<(), RenderError> {
+        let ctx = self.require_context()?;
+        let Some((buf, size)) = self.buffers.get(handle.0 as usize) else {
+            return Err(RenderError::Other("update_buffer: unknown handle".into()));
+        };
+        if offset + data.len() as u64 > *size {
+            return Err(RenderError::Other(
+                "update_buffer: out of bounds for the original buffer".into(),
+            ));
+        }
+        unsafe {
+            // Any buffer can be bound to ARRAY_BUFFER for a sub-data write;
+            // the upload path's target only matters for the initial store.
+            ctx.bind_buffer(glow::ARRAY_BUFFER, Some(*buf));
+            ctx.buffer_sub_data_u8_slice(glow::ARRAY_BUFFER, offset as i32, data);
+            ctx.bind_buffer(glow::ARRAY_BUFFER, None);
+        }
+        Ok(())
+    }
+
     fn build_pipeline(&mut self, desc: &PipelineDesc) -> Result<PipelineHandle, RenderError> {
         let ctx = self.require_context()?;
         // Same GLSL sources as the Vulkan path — no SPIR-V on GL 3.3.

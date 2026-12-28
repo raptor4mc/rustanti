@@ -77,7 +77,7 @@ impl ModStorageDatabaseFiles {
 				match serde_json::from_slice::<serde_json::Value>(&bytes) {
 					Ok(serde_json::Value::Object(obj)) => meta = obj,
 					_ => {
-						self.log_error(format!(
+						self.log_error(&format!(
 							"ModStorageDatabaseFiles[{modname}]: failed to decode data from {}",
 							path.display()
 						));
@@ -92,13 +92,13 @@ impl ModStorageDatabaseFiles {
 		}
 	}
 
-	fn log_error(&self, message: String) {
+	fn log_error(&self, message: &str) {
 		eprintln!("ERROR: {message}");
 	}
 
 	fn write_mod(&self, modname: &str, json: &serde_json::Map<String, serde_json::Value>) -> bool {
 		if let Err(e) = std::fs::create_dir_all(&self.storage_dir) {
-			self.log_error(format!(
+			self.log_error(&format!(
 				"ModStorageDatabaseFiles: Unable to save. '{}' cannot be created: {e}",
 				self.storage_dir.display()
 			));
@@ -109,13 +109,13 @@ impl ModStorageDatabaseFiles {
 		// Upstream `fs::safeWriteToFile`: write a temporary file, then rename.
 		let tmp = path.with_extension("tmp");
 		if let Err(e) = std::fs::write(&tmp, data.as_bytes()) {
-			self.log_error(format!(
+			self.log_error(&format!(
 				"ModStorageDatabaseFiles[{modname}]: failed to write file: {e}"
 			));
 			return false;
 		}
 		if let Err(e) = std::fs::rename(&tmp, &path) {
-			self.log_error(format!(
+			self.log_error(&format!(
 				"ModStorageDatabaseFiles[{modname}]: failed to rename file: {e}"
 			));
 			return false;

@@ -39,6 +39,7 @@ const H: u32 = 120;
 enum Call {
     CreateTexture { width: u32, height: u32 },
     UploadBuffer { size: u64 },
+    UpdateBuffer { size: u64 },
     BuildPipeline { depth_test: bool, depth_write: bool },
     BeginPass { width: u32, height: u32, clear: Option<[u8; 3]> },
     BindPipeline { index: u64 },
@@ -84,6 +85,14 @@ impl RenderBackend for LogBackend {
         let handle = BufferHandle(self.calls().len() as u64);
         self.record(Call::UploadBuffer { size: desc.size_bytes })?;
         Ok(handle)
+    }
+    fn update_buffer(
+        &mut self,
+        _handle: BufferHandle,
+        _offset: u64,
+        data: &[u8],
+    ) -> Result<(), RenderError> {
+        self.record(Call::UpdateBuffer { size: data.len() as u64 })
     }
     fn build_pipeline(&mut self, desc: &PipelineDesc) -> Result<PipelineHandle, RenderError> {
         let handle = PipelineHandle(self.calls().len() as u64);
@@ -574,4 +583,35 @@ fn step_unload_evicts_gpu_cache_and_bookkeeping() {
     assert!(state.known_blocks.is_empty());
     assert!(state.map.get_block_mesh_state(&pos).is_none());
     assert_eq!(step(&mut state, &mut mesher, &NoCull, 10).unwrap().drawn_blocks, 0);
+}
+
+#[test]
+fn hud_buffers_are_cached_across_frames() {
+    let (mut renderer, log) = renderer_on_log();
+    renderer
+        .upload_block(V3s16::new(0, 0, 0), &block_mesh(0), [0.0; 3], [10.0; 3])
+        .unwrap();
+    let drawn = renderer.draw_frame(&frame_params(), &NoCull).unwrap();
+    assert_eq!(drawn, 1);
+    // First frame uploads (creates) the HUD buffers.
+    let c = calls(&log);
+    assert!(c.iter().any(|k| matches!(k, Call::UploadBuffer { .. })));
+    log.lock().unwrap_or_else(|p| p.into_inner()).clear();
+
+    // Second frame updates the same persistent buffers in place: no new
+    // buffer allocations, exactly two in-place updates (vertex + index).
+    let drawn = renderer.draw_frame(&frame_params(), &NoCull).unwrap();
+    assert_eq!(drawn, 1);
+    let c = calls(&log);
+    assert!(
+        !c.iter().any(|k| matches!(k, Call::UploadBuffer { .. })),
+        "no re-upload on an unchanged HUD: {c:?}"
+    );
+    assert_eq!(
+        c.iter()
+            .filter(|k| matches!(k, Call::UpdateBuffer { .. }))
+            .count(),
+        2,
+        "vertex + index updated in place: {c:?}"
+    );
 }

@@ -16,6 +16,7 @@ use crate::backend::{
 pub enum RecordedCall {
     CreateTexture { width: u32, height: u32 },
     UploadBuffer { size: u64 },
+    UpdateBuffer { handle: u64, offset: u64, size: u64 },
     BuildPipeline { blend_enabled: bool },
     CreateSwapchain { surface: &'static str },
     BeginPass { width: u32, height: u32 },
@@ -35,6 +36,8 @@ pub struct RecordingBackend {
     pub bound: Option<PipelineHandle>,
     /// Number of texture handles issued (for handle validation).
     issued_textures: Vec<TextureHandle>,
+    /// Sizes of the issued buffer handles (for update-buffer validation).
+    issued_buffers: Vec<u64>,
     fail_on: fn(&RecordedCall) -> bool,
 }
 
@@ -46,6 +49,7 @@ impl RecordingBackend {
             in_pass: false,
             bound: None,
             issued_textures: Vec::new(),
+            issued_buffers: Vec::new(),
             fail_on: |_| false,
         }
     }
@@ -106,10 +110,37 @@ impl RenderBackend for RecordingBackend {
         if data.len() as u64 != desc.size_bytes {
             return Err(RenderError::Other("buffer size mismatch".into()));
         }
+        self.issued_buffers.push(desc.size_bytes);
         self.record(RecordedCall::UploadBuffer {
             size: desc.size_bytes,
         })?;
-        Ok(BufferHandle((self.calls.len() - 1) as u64))
+        Ok(BufferHandle((self.issued_buffers.len() - 1) as u64))
+    }
+
+    fn update_buffer(
+        &mut self,
+        handle: BufferHandle,
+        offset: u64,
+        data: &[u8],
+    ) -> Result<(), RenderError> {
+        if self.in_pass {
+            return Err(RenderError::Other("update_buffer inside a pass".into()));
+        }
+        let size = self
+            .issued_buffers
+            .get(handle.0 as usize)
+            .copied()
+            .ok_or_else(|| RenderError::Other("update_buffer: unknown handle".into()))?;
+        if offset + data.len() as u64 > size {
+            return Err(RenderError::Other(
+                "update_buffer: out of bounds for the original buffer".into(),
+            ));
+        }
+        self.record(RecordedCall::UpdateBuffer {
+            handle: handle.0,
+            offset,
+            size: data.len() as u64,
+        })
     }
 
     fn build_pipeline(&mut self, desc: &PipelineDesc) -> Result<PipelineHandle, RenderError> {

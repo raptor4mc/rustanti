@@ -9,7 +9,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use luanti_net::connection::PEER_ID_SERVER;
@@ -75,6 +75,17 @@ core.register_entity("wave9mod:runner", {
 })
 
 core.register_node("wave9mod:stone", { description = "Stone" })
+
+join_count = 0
+join_name = "unset"
+join_pos = nil
+join_last_login = nil
+core.register_on_joinplayer(function(player, last_login)
+	join_count = join_count + 1
+	join_name = player:get_player_name()
+	join_pos = player:get_pos()
+	join_last_login = last_login
+end)
 "#,
     )
     .unwrap();
@@ -102,10 +113,6 @@ struct TestClient {
 }
 
 impl TestClient {
-    fn new_at(wire: &Rc<LoopbackWire>, server_addr: Address, port: u16) -> TestClient {
-        TestClient::new_at_ip(wire, server_addr, [10, 0, 9, 1], port)
-    }
-
     fn new_at_ip(
         wire: &Rc<LoopbackWire>,
         server_addr: Address,
@@ -183,7 +190,7 @@ fn init_payload(name: &str) -> Vec<u8> {
 
 /// Start the server on the loopback wire.
 fn start_server(
-    world: &PathBuf,
+    world: &Path,
     wire: &Rc<LoopbackWire>,
     addr: &Address,
 ) -> Server<luanti_net::socket::LoopbackEndpoint> {
@@ -243,7 +250,7 @@ fn login_client(
 
 /// Full real login flow (INIT -> FIRST_SRP -> INIT2 -> CLIENT_READY).
 fn login(
-    world: &PathBuf,
+    world: &Path,
     wire: &Rc<LoopbackWire>,
     addr: &Address,
 ) -> (
@@ -275,14 +282,14 @@ fn entity_punch_and_rightclick_callbacks_fire_with_player_ref() {
     let world = build_world("punch", "default_privs = interact, shout\n");
     let wire = Rc::new(LoopbackWire::new());
     let addr = Address::Ipv4 { address: [10, 0, 9, 2], port: 42101 };
-    let (mut server, _client, peer) = login(&world, &wire, &addr);
+    let (server, _client, peer) = login(&world, &wire, &addr);
 
     // The player SAO lives on the environment's active-object stack with
     // the peer id as its object id.
-    let mut id = 0u16;
+    let id: u16;
     let sao: Rc<std::cell::RefCell<luanti_map::luaentity_sao::LuaEntitySao>>;
     {
-    let mut env_ref = &mut *server.env.borrow_mut();
+    let env_ref = &mut *server.env.borrow_mut();
     let pos = luanti_map::irr_math::V3f::new(15.0, 25.0, 35.0);
     sao = Rc::new(
         std::cell::RefCell::new(luanti_map::luaentity_sao::LuaEntitySao::new(
@@ -299,7 +306,7 @@ fn entity_punch_and_rightclick_callbacks_fire_with_player_ref() {
     // `pointed_object->punch(...)` (serverpackethandler.cpp): the LuaEntitySAO
     // dispatches on_punch through the script hooks with the puncher's ref.
     {
-        let mut env_ref = &mut *server.env.borrow_mut();
+        let env_ref = &mut *server.env.borrow_mut();
         let puncher = env_ref.get_active_object_rc(peer);
         assert!(puncher.is_some(), "player SAO on the env stack");
         let dir = luanti_map::irr_math::V3f::new(0.0, 0.0, 1.0);
@@ -321,7 +328,7 @@ fn entity_punch_and_rightclick_callbacks_fire_with_player_ref() {
 
     // `pointed_object->rightClick(playersao)`.
     {
-        let mut env_ref = &mut *server.env.borrow_mut();
+        let env_ref = &mut *server.env.borrow_mut();
         let clicker = env_ref.get_active_object_rc(peer);
         sao.borrow_mut().right_click(env_ref, clicker.as_ref());
     }
@@ -505,7 +512,7 @@ fn player_ref_via_get_player_by_name_has_full_surface() {
     server
         .base
         .lua()
-        .load(&format!(
+        .load(
             r#"
             local ref = core.get_player_by_name("player")
             assert(type(ref) == "table", "ref is a table")
@@ -513,14 +520,14 @@ fn player_ref_via_get_player_by_name_has_full_surface() {
             assert(ref:get_player_name() == "player")
             local pos = ref:get_pos()
             assert(type(pos) == "table" and pos.x ~= nil)
-            ref:set_pos({{x = 1, y = 2, z = 3}})
+            ref:set_pos({x = 1, y = 2, z = 3})
             local p2 = ref:get_pos()
             assert(p2.x == 1 and p2.y == 2 and p2.z == 3, "pos round trip")
             ref:set_hp(13)
             assert(ref:get_hp() == 13)
             assert(core.get_player_by_name("nobody") == nil)
             "#
-        ))
+        )
         .exec()
         .unwrap();
     // The writes landed on the live player SAO (peer id as object id):
@@ -533,4 +540,38 @@ fn player_ref_via_get_player_by_name_has_full_surface() {
         .map(|s| s.hp);
     assert_eq!(hp, Some(13), "set_hp applied to the SAO");
     let _ = peer;
+}
+
+#[test]
+fn on_joinplayer_fires_with_player_ref_and_pos() {
+    let world = build_world("joinplayer", "default_privs = interact, shout\n");
+    let wire = Rc::new(LoopbackWire::new());
+    let addr = Address::Ipv4 { address: [10, 0, 9, 6], port: 42105 };
+    let (server, _client, _peer) = login(&world, &wire, &addr);
+
+    // The fixture mod's register_on_joinplayer ran exactly once during the
+    // CLIENT_READY handling, with a real player ObjectRef.
+    assert_eq!(lua_int(&server, "return join_count"), 1);
+    assert_eq!(
+        server
+            .base
+            .lua()
+            .load("return join_name")
+            .eval::<String>()
+            .unwrap(),
+        "player",
+        "on_joinplayer got the player ObjectRef"
+    );
+    // The callback read a position table off the ref (node coordinates).
+    server
+        .base
+        .lua()
+        .load(
+            r#"
+            assert(type(join_pos) == "table" and join_pos.x ~= nil, "pos table")
+            assert(type(join_last_login) == "number", "last_login passed")
+            "#,
+        )
+        .exec()
+        .unwrap();
 }

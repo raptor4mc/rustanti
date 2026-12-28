@@ -309,6 +309,16 @@ pub trait RenderBackend: Send {
         data: &[u8],
     ) -> Result<BufferHandle, RenderError>;
 
+    /// Replaces `data` at `offset` inside an existing buffer (persistent
+    /// buffers are updated in place; `offset + data.len()` must stay within
+    /// the buffer's original size).
+    fn update_buffer(
+        &mut self,
+        handle: BufferHandle,
+        offset: u64,
+        data: &[u8],
+    ) -> Result<(), RenderError>;
+
     fn build_pipeline(&mut self, desc: &PipelineDesc) -> Result<PipelineHandle, RenderError>;
 
     /// Creates the swapchain for an injected surface. Optional for
