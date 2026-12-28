@@ -44,6 +44,7 @@ Box: 2 cores / 7 GB — builds are slow; stagger verification, never build in pa
 | 6 | net depth (TOCLIENT_* parse, chat module, modchannels), server mod-loading + mod storage + game bootstrap scoreboard, formspec parser | ✅ done — 614 tests |
 | 7 | server core assembly (Server struct, clientiface session layer, player mgmt, config/world setup, SRP login, chat routing, shutdown state machine) → **first launchable binary** (`luanti-server` dedicated server) + full loopback e2e lifecycle test | ✅ done — 635 tests |
 | 8 (server half) | client-playable server: definition wire bodies (byte-exact itemdef pv51/pv43, nodedef blob, media announce), CLIENT_READY, block streaming + emerge queue, inventory sync over the wire, interact (dig/place + anticheat + node callbacks), chat commands | ✅ done — 670 tests, clippy clean |
+| 9 | client phase start: ObjectRef + entity callbacks + bans (server complete), content mesh pipeline (luanti-client, 32 golden tests), RenderBackend dual backends Vulkan default + OpenGL fallback (luanti-render, compile-verified, headless-tested) | ✅ done — 750 tests |
 
 ## Wave 8 — what a real official client can/can't do against the binary
 
