@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rustanti — Render Proof Gallery</title>
+<style>
+  body { margin: 0; padding: 2rem; font-family: system-ui, sans-serif; background: #16181d; color: #e6e8ee; }
+  h1 { font-size: 1.6rem; margin: 0 0 .3rem; }
+  .sub { color: #9aa1ad; margin-bottom: 2rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.5rem; max-width: 1100px; }
+  figure { margin: 0; background: #1e222a; border: 1px solid #2c313b; border-radius: 10px; overflow: hidden; }
+  img { width: 100%; display: block; image-rendering: pixelated; }
+  figcaption { padding: .7rem 1rem; font-size: .85rem; color: #9aa1ad; }
+  figcaption b { color: #e6e8ee; display: block; margin-bottom: .2rem; font-size: .95rem; }
+  .tag { display: inline-block; background: #2c313b; border-radius: 4px; padding: 0 .45em; margin-right: .3em; font-size: .75rem; color: #c8cdd6; }
+</style>
+</head>
+<body>
+<h1>Rustanti render proof gallery</h1>
+<p class="sub">Headless CPU renders (Mesa llvmpipe + lavapipe) — every image below was produced by this repo's own engine: mapgen → mesh pipeline → Vulkan/OpenGL backends → pixel readback. Verified in CI-style tests.</p>
+<div class="grid">
+  <figure>
+    <img src="crates/luanti-render/screenshots/vulkan_triangle.png" alt="Vulkan triangle">
+    <figcaption><b>First light — Vulkan</b><span class="tag">llvmpipe · Vulkan 1.4</span>Offscreen triangle through the real command-buffer path; the backend-execution milestone.</figcaption>
+  </figure>
+  <figure>
+    <img src="crates/luanti-render/screenshots/opengl_triangle.png" alt="OpenGL triangle">
+    <figcaption><b>First light — OpenGL</b><span class="tag">Mesa llvmpipe · GL 4.5</span>Same scene on the EGL surfaceless GL backend — parity proof for the dual-backend design.</figcaption>
+  </figure>
+  <figure>
+    <img src="crates/luanti-render/screenshots/world_vulkan.png" alt="Vulkan world">
+    <figcaption><b>Game world — Vulkan</b><span class="tag">mapgen v5 · 18,176 verts</span>Real mapgen terrain through the content mesh pipeline: grass, stone hill, dirt, lake, fog.</figcaption>
+  </figure>
+  <figure>
+    <img src="crates/luanti-render/screenshots/world_opengl.png" alt="OpenGL world">
+    <figcaption><b>Game world — OpenGL</b><span class="tag">same geometry</span>Identical geometry on GL — shading divergence noted for Phase C5 (sRGB normalization).</figcaption>
+  </figure>
+  <figure>
+    <img src="crates/luanti-render/screenshots/client_view.png" alt="Client view">
+    <figcaption><b>Client view</b><span class="tag">HUD · hotbar · crosshair</span>The in-game frame: terrain + time-of-day sky + crosshair + 8-slot hotbar, drawn by the client shell (Phase C1).</figcaption>
+  </figure>
+</div>
+</body>
+</html>
