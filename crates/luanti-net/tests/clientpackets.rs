@@ -6,11 +6,12 @@
 // (clientpackets.rs, port of clientpackethandler.cpp).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::field_reassign_with_default)]
 
 use luanti_net::clientpackets::*;
 use luanti_net::serverhandler::{AccessDeniedCode, AuthMechanism};
 use luanti_net::serverpackets::{
-    NetworkPacket, PacketResult, ToClientAuthAccept, ToClientHello, ToClientMovePlayer,
+    PacketResult, ToClientHello, ToClientMovePlayer,
 };
 use luanti_util::vector::{V2f, V3f, V3s16};
 
@@ -139,7 +140,7 @@ impl ClientPacketSink for RecordingSink {
         self.stars = Some(stars.clone());
     }
     fn cloud_params(&mut self, params: &CloudParams) {
-        self.clouds = Some(params.clone());
+        self.clouds = Some(*params);
     }
     fn spawn_particle(&mut self, particle: &ParticleParams) {
         self.particle = Some(particle.clone());

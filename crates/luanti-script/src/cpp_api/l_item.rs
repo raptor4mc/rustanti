@@ -26,35 +26,35 @@ use crate::ScriptResult;
 /// implementations; the engine default is [`ServerRegistries`], which holds
 /// the real `luanti-map` managers.
 pub trait ContentRegistries {
-	/// `idef->registerItem(def)`.
+    /// `idef->registerItem(def)`.
 	fn register_item(&mut self, def: &ItemDefinition);
-	/// `read_content_features` + `ndef->set(f.name, f)`; returns the content
-	/// id, or an error with the upstream message when the node limit is hit.
+    /// `read_content_features` + `ndef->set(f.name, f)`; returns the content
+    /// id, or an error with the upstream message when the node limit is hit.
 	fn register_node(&mut self, features: &ContentFeatures) -> ScriptResult<ContentT>;
-	/// `unregister_item_raw(name)`: removes the node (if the item is a node)
-	/// and the item definition.
+    /// `unregister_item_raw(name)`: removes the node (if the item is a node)
+    /// and the item definition.
 	fn unregister_item(&mut self, name: &str);
-	/// `idef->registerAlias(name, convert_to)`.
+    /// `idef->registerAlias(name, convert_to)`.
 	fn register_alias(&mut self, name: &str, convert_to: &str);
-	/// `craftdef->registerCraft(def, gamedef)`.
+    /// `craftdef->registerCraft(def, gamedef)`.
 	fn register_craft(&mut self, def: luanti_map::craftdef::CraftDefinition);
-	/// Downcast support for tests and read-only APIs.
+    /// Downcast support for tests and read-only APIs.
 	fn as_any(&self) -> &dyn std::any::Any;
-	/// Mutable downcast support.
+    /// Mutable downcast support.
 	fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
-	/// The real `IItemDefManager` backing itemstring parsing, stacking and
-	/// tool capabilities. Recording test implementations return `None`.
+    /// The real `IItemDefManager` backing itemstring parsing, stacking and
+    /// tool capabilities. Recording test implementations return `None`.
 	fn item_def(&self) -> Option<&luanti_map::itemdef::ItemDefManager> {
 		None
 	}
-	/// `core.get_content_id(name)`: node id including alias resolution.
-	/// Implemented by the real registry sets; recording implementations
-	/// return `None` (the handler then falls back to the
-	/// `ServerRegistries` downcast).
+    /// `core.get_content_id(name)`: node id including alias resolution.
+    /// Implemented by the real registry sets; recording implementations
+    /// return `None` (the handler then falls back to the
+    /// `ServerRegistries` downcast).
 	fn node_id(&self, _name: &str) -> Option<ContentT> {
 		None
 	}
-	/// `core.get_name_from_content_id(content_id)`.
+    /// `core.get_name_from_content_id(content_id)`.
 	fn node_name(&self, _id: ContentT) -> Option<String> {
 		None
 	}

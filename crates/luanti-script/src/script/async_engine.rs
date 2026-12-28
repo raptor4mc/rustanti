@@ -51,15 +51,15 @@ pub const STUCK_DELAY_MS: u64 = 11500;
 /// Data required to queue a job (upstream `LuaJobInfo`).
 #[derive(Debug, Clone, Default)]
 pub struct LuaJobInfo {
-	/// Function to be called in the async environment (from `string.dump`).
+    /// Function to be called in the async environment (from `string.dump`).
 	pub function: Vec<u8>,
-	/// Parameter to be passed to the function.
+    /// Parameter to be passed to the function.
 	pub params_ext: Option<PackedValue>,
-	/// Result of the function call.
+    /// Result of the function call.
 	pub result_ext: Option<PackedValue>,
-	/// Name of the mod who invoked this call.
+    /// Name of the mod who invoked this call.
 	pub mod_origin: String,
-	/// JobID used to identify a job and match it to a callback.
+    /// JobID used to identify a job and match it to a callback.
 	pub id: u32,
 }
 
@@ -69,10 +69,10 @@ pub struct AsyncWorker {
 }
 
 impl AsyncWorker {
-	/// Create a worker: fresh Lua state booted with `INIT = "async_game"`,
-	/// then the mod init files (upstream `m_async_init_files` collected via
-	/// `core.register_async_dofile`) are loaded, mirroring
-	/// `ServerScripting::onAsyncEnvSetup`.
+    /// Create a worker: fresh Lua state booted with `INIT = "async_game"`,
+    /// then the mod init files (upstream `m_async_init_files` collected via
+    /// `core.register_async_dofile`) are loaded, mirroring
+    /// `ServerScripting::onAsyncEnvSetup`.
 	pub fn new(builtin_dir: &Path, async_init_files: &[(String, String)]) -> ScriptResult<Self> {
 		let base = ScriptApiBase::new(builtin_dir, "")?;
 		prepare_environment(&base, builtin_dir)?;
@@ -93,10 +93,10 @@ impl AsyncWorker {
 		Ok(Self { base })
 	}
 
-	/// Execute one job (upstream `AsyncWorkerThread::run` main loop body).
-	/// On success the packed return value is stored in `job.result_ext`;
-	/// on failure the raw error message is returned and **no** result is
-	/// queued.
+    /// Execute one job (upstream `AsyncWorkerThread::run` main loop body).
+    /// On success the packed return value is stored in `job.result_ext`;
+    /// on failure the raw error message is returned and **no** result is
+    /// queued.
 	pub fn run_job(&mut self, job: &mut LuaJobInfo) -> Result<(), String> {
 		let lua = self.base.lua();
 		let core: mlua::Table = lua
@@ -204,11 +204,11 @@ fn prepare_environment(base: &ScriptApiBase, builtin_dir: &Path) -> ScriptResult
 /// Asynchronous job management (upstream `AsyncEngine`), single-threaded
 /// and driven by the injected [`SimClock`].
 pub struct AsyncEngine {
-	/// Raw async error reports (upstream `reportAsyncError` messages).
+    /// Raw async error reports (upstream `reportAsyncError` messages).
 	pub errors: Vec<String>,
-	/// Stuck-warning lines (upstream `warningstream`).
+    /// Stuck-warning lines (upstream `warningstream`).
 	pub warnings: Vec<String>,
-	/// Info lines (upstream `infostream`).
+    /// Info lines (upstream `infostream`).
 	pub log: Vec<String>,
 
 	builtin_dir: PathBuf,
@@ -216,8 +216,8 @@ pub struct AsyncEngine {
 	result_queue: VecDeque<LuaJobInfo>,
 	job_id_counter: u32,
 	worker: Option<AsyncWorker>,
-	/// When `false` the worker never runs (used to simulate a saturated
-	/// worker for the stuck-warning/autoscale tests).
+    /// When `false` the worker never runs (used to simulate a saturated
+    /// worker for the stuck-warning/autoscale tests).
 	pub worker_enabled: bool,
 	worker_threads: u32,
 	autoscale_max_workers: u32,
@@ -225,9 +225,9 @@ pub struct AsyncEngine {
 	autoscale_seen_jobs: HashSet<u32>,
 	stuck_timer_ms: u64,
 	stuck_seen_jobs: HashSet<u32>,
-	/// (modname, path) pairs recorded via `core.register_async_dofile`
-	/// (upstream `Server::m_async_init_files`), loaded into the worker at
-	/// worker creation.
+    /// (modname, path) pairs recorded via `core.register_async_dofile`
+    /// (upstream `Server::m_async_init_files`), loaded into the worker at
+    /// worker creation.
 	pub async_init_files: Vec<(String, String)>,
 }
 
@@ -256,7 +256,7 @@ impl AsyncEngine {
 		}
 	}
 
-	/// Queue an async job (upstream `AsyncEngine::queueAsyncJob`).
+    /// Queue an async job (upstream `AsyncEngine::queueAsyncJob`).
 	pub fn queue_async_job(&mut self, function: Vec<u8>, params: PackedValue, mod_origin: &str) -> u32 {
 		assert!(!function.is_empty(), "empty async job function");
 		let id = self.job_id_counter;
@@ -271,15 +271,15 @@ impl AsyncEngine {
 		id
 	}
 
-	/// Try to cancel an async job (upstream `cancelAsyncJob`).
+    /// Try to cancel an async job (upstream `cancelAsyncJob`).
 	pub fn cancel_async_job(&mut self, id: u32) -> bool {
 		let before = self.job_queue.len();
 		self.job_queue.retain(|job| job.id != id);
 		self.job_queue.len() != before
 	}
 
-	/// Upstream `getThreadingCapacity()`: `MYMAX(workerThreads.size(),
-	/// autoscaleMaxWorkers)`. With the default configuration this is 1.
+    /// Upstream `getThreadingCapacity()`: `MYMAX(workerThreads.size(),
+    /// autoscaleMaxWorkers)`. With the default configuration this is 1.
 	pub fn get_threading_capacity(&self) -> u32 {
 		self.worker_threads.max(self.autoscale_max_workers)
 	}
@@ -301,9 +301,9 @@ impl AsyncEngine {
 		}
 	}
 
-	/// Engine step (upstream `AsyncEngine::step`): run queued jobs in the
-	/// worker, deliver finished results in the *main* environment, then run
-	/// the autoscale and stuck-warning timers over the injected clock.
+    /// Engine step (upstream `AsyncEngine::step`): run queued jobs in the
+    /// worker, deliver finished results in the *main* environment, then run
+    /// the autoscale and stuck-warning timers over the injected clock.
 	pub fn step(&mut self, main: &ScriptApiBase, clock: &Rc<RefCell<SimClock>>) -> ScriptResult<()> {
 		if !self.job_queue.is_empty() {
 			let _ = self.ensure_worker();
@@ -329,10 +329,10 @@ impl AsyncEngine {
 		Ok(())
 	}
 
-	/// Process finished job callbacks (upstream `stepJobResults`): call
-	/// `core.async_event_handler(id, retval)` with the job's mod origin
-	/// set. Errors are formatted like upstream `script_error(L, result,
-	/// origin, "<async>")`.
+    /// Process finished job callbacks (upstream `stepJobResults`): call
+    /// `core.async_event_handler(id, retval)` with the job's mod origin
+    /// set. Errors are formatted like upstream `script_error(L, result,
+    /// origin, "<async>")`.
 	fn step_job_results(&mut self, main: &ScriptApiBase) -> ScriptResult<()> {
 		if self.result_queue.is_empty() {
 			return Ok(());
@@ -357,8 +357,8 @@ impl AsyncEngine {
 		Ok(())
 	}
 
-	/// Handle automatic scaling of worker threads (upstream
-	/// `stepAutoscale`) over the injected clock.
+    /// Handle automatic scaling of worker threads (upstream
+    /// `stepAutoscale`) over the injected clock.
 	fn step_autoscale(&mut self, clock: &Rc<RefCell<SimClock>>) {
 		if self.worker_threads >= self.autoscale_max_workers {
 			return;
@@ -391,8 +391,8 @@ impl AsyncEngine {
 		}
 	}
 
-	/// Print warning message if too many jobs are stuck (upstream
-	/// `stepStuckWarning`) over the injected clock.
+    /// Print warning message if too many jobs are stuck (upstream
+    /// `stepStuckWarning`) over the injected clock.
 	fn step_stuck_warning(&mut self, clock: &Rc<RefCell<SimClock>>) {
 		let now = clock.borrow().now_micros() / 1000;
 
@@ -527,7 +527,7 @@ mod tests {
 
 	const BUILTIN: &str = "/root/oc/luanti-master/builtin";
 
-	/// Boot the game builtin and install the async engine surface.
+    /// Boot the game builtin and install the async engine surface.
 	fn setup() -> (
 		ScriptApiBase,
 		Rc<RefCell<AsyncEngine>>,

@@ -72,26 +72,26 @@ impl Writer {
 		self.0.extend_from_slice(&v.to_be_bytes());
 	}
 
-	/// serializeString16 over raw bytes.
+    /// serializeString16 over raw bytes.
 	pub fn string16_bytes(&mut self, bytes: &[u8]) {
 		self.u16(bytes.len() as u16);
 		self.raw(bytes);
 	}
 
-	/// serializeString32 over raw bytes.
+    /// serializeString32 over raw bytes.
 	pub fn string32_bytes(&mut self, bytes: &[u8]) {
 		self.u32(bytes.len() as u32);
 		self.raw(bytes);
 	}
 
-	/// serializeString16: u16 length + raw bytes.
+    /// serializeString16: u16 length + raw bytes.
 	pub fn string16(&mut self, s: &str) {
 		let bytes = s.as_bytes();
 		self.u16(bytes.len() as u16);
 		self.raw(bytes);
 	}
 
-	/// writeARGB8: SColor packed ARGB value as u32 (big-endian, writeU32).
+    /// writeARGB8: SColor packed ARGB value as u32 (big-endian, writeU32).
 	pub fn argb8(&mut self, color: luanti_irr::SColor) {
 		self.u32(color.color);
 	}
@@ -277,7 +277,7 @@ fn unescape_json_string(raw: &[u8]) -> Result<String> {
 				}
 				let mut v = [0u8; 4];
 				for slot in v.iter_mut() {
-					*slot = luanti_util::hex::hex_digit_decode(raw[i] as char)
+                    *slot = luanti_util::hex::hex_digit_decode(raw[i] as char)
 						.ok_or_else(|| SerializationError("invalid hex digit".into()))?;
 					i += 1;
 				}
@@ -322,7 +322,7 @@ impl<'a> TextCursor<'a> {
 		self.pos
 	}
 
-	/// Remaining bytes from `pos` onward.
+    /// Remaining bytes from `pos` onward.
 	pub fn data_at(&self, pos: usize) -> &'a [u8] {
 		if pos > self.data.len() {
 			&self.data[self.data.len()..]
@@ -331,8 +331,8 @@ impl<'a> TextCursor<'a> {
 		}
 	}
 
-	/// std::getline(is, tok, delim): reads up to and consuming the delimiter
-	/// (or EOF). Returns the token without the delimiter.
+    /// std::getline(is, tok, delim): reads up to and consuming the delimiter
+    /// (or EOF). Returns the token without the delimiter.
 	pub fn getline(&mut self, delim: u8) -> Vec<u8> {
 		let start = self.pos;
 		let mut end = self.data.len();
@@ -349,7 +349,7 @@ impl<'a> TextCursor<'a> {
 		self.data[start..end].to_vec()
 	}
 
-	/// deSerializeJsonStringIfNeeded
+    /// deSerializeJsonStringIfNeeded
 	pub fn json_string_if_needed(&mut self) -> Result<String> {
 		match self.peek() {
 			None => Ok(String::new()),
@@ -374,8 +374,8 @@ impl<'a> TextCursor<'a> {
 		}
 	}
 
-	/// istream >> u16 (skips whitespace, parses digits, stops before the
-	/// first non-digit).
+    /// istream >> u16 (skips whitespace, parses digits, stops before the
+    /// first non-digit).
 	pub fn read_u16_ws(&mut self) -> Result<u16> {
 		while matches!(self.peek(), Some(b' ') | Some(b'\t') | Some(b'\n') | Some(b'\r')) {
 			self.bump();
@@ -394,7 +394,7 @@ impl<'a> TextCursor<'a> {
 			.map_err(|_| SerializationError("invalid number".into()))
 	}
 
-	/// istream >> float
+    /// istream >> float
 	pub fn read_f32_ws(&mut self) -> Result<f32> {
 		while matches!(self.peek(), Some(b' ') | Some(b'\t') | Some(b'\n') | Some(b'\r')) {
 			self.bump();

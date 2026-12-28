@@ -93,6 +93,7 @@ pub struct BlockEmergeData {
 
 /// Upstream `BlockMakeData` + `Mapgen::makeChunk`/`finishBlockMake` and the
 /// disk loader (`MapDatabaseAccessor::loadBlock`), injected by the host.
+#[derive(Default)]
 pub struct EmergeHooks<'a> {
     /// Load a block from the database into the map. Returns true if a
     /// generated block resulted. (upstream: `m_db.loadBlock` + `loadBlock`)
@@ -103,14 +104,6 @@ pub struct EmergeHooks<'a> {
         Option<&'a mut dyn FnMut(&mut Map, V3s16) -> bool>,
 }
 
-impl Default for EmergeHooks<'_> {
-    fn default() -> Self {
-        EmergeHooks {
-            load_block: None,
-            generate: None,
-        }
-    }
-}
 
 /// `EmergeManager`
 pub struct EmergeManager {
@@ -253,7 +246,7 @@ impl EmergeManager {
         let entry = self
             .m_blocks_enqueued
             .entry(pos)
-            .or_insert_with(BlockEmergeData::default);
+            .or_default();
 
         for cb in callbacks.drain(..) {
             entry.callbacks.push(cb);

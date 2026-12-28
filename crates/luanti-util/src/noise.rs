@@ -17,7 +17,7 @@ const NOISE_MAGIC_SEED: u32 = 1013;
 pub const NOISE_FLAG_DEFAULTS: u32 = 0x01;
 pub const NOISE_FLAG_EASED: u32 = 0x02;
 pub const NOISE_FLAG_ABSVALUE: u32 = 0x04;
-//// TODO(hmmmm): implement these!
+/// TODO(hmmmm): implement these!
 pub const NOISE_FLAG_POINTBUFFER: u32 = 0x08;
 pub const NOISE_FLAG_SIMPLEX: u32 = 0x10;
 
@@ -128,6 +128,7 @@ impl PseudoRandom {
         self.m_next = seed;
     }
 
+    #[allow(clippy::should_implement_trait)] // upstream MTRandom::randStep-like next()
     pub fn next(&mut self) -> u32 {
         // m_next * 1103515245U + 12345U in wrapping u32 arithmetic, then stored
         // back as s32 (upstream relies on implementation-defined wrap).
@@ -189,6 +190,7 @@ impl PcgRandom {
         self.next();
     }
 
+    #[allow(clippy::should_implement_trait)] // upstream MTRandom::randStep-like next()
     pub fn next(&mut self) -> u32 {
         let oldstate = self.m_state;
         self.m_state = oldstate.wrapping_mul(6364136223846793005).wrapping_add(self.m_inc);
@@ -475,6 +477,7 @@ pub fn noise_fractal_2d_po(
     noise_fractal_2d(np, x + xoff * np.spread.x, y + yoff * np.spread.y, seed)
 }
 
+#[allow(clippy::too_many_arguments)] // mirrors upstream noise.h signatures
 pub fn noise_fractal_3d_po(
     np: &NoiseParams, x: f32, xoff: f32, y: f32, yoff: f32, z: f32, zoff: f32, seed: i32,
 ) -> f32 {
@@ -661,6 +664,7 @@ impl Noise {
         }
     }
 
+    #[allow(clippy::too_many_arguments)] // mirrors upstream Noise::value_map_3d
     pub fn value_map_3d(&mut self, x: f32, y: f32, z: f32, step_x: f32, step_y: f32, step_z: f32, seed: i32) {
         let eased = self.np.flags & NOISE_FLAG_EASED != 0;
 
@@ -827,6 +831,7 @@ impl Noise {
         self.noise_map_2d_mut(x + xoff * self.np.spread.x, y + yoff * self.np.spread.y, persistence_map);
     }
 
+    #[allow(clippy::too_many_arguments)] // mirrors upstream Noise::noise_map_3d_po
     pub fn noise_map_3d_po(
         &mut self, x: f32, xoff: f32, y: f32, yoff: f32, z: f32, zoff: f32, persistence_map: Option<&[f32]>,
     ) {

@@ -1105,7 +1105,7 @@ impl ChatPrompt {
             }
             options.truncate(options.len() - 2); // ", "
 
-            if let Some(buf) = chat_buffer.as_deref_mut() {
+            if let Some(buf) = chat_buffer {
                 buf.add_line(
                     EnrichedString::default(),
                     EnrichedString::from_str(&options, (255 << 24) | (200 << 16) | (200 << 8) | 200),
@@ -1141,7 +1141,7 @@ impl ChatPrompt {
             self.view = self.cursor;
         } else {
             let length = self.get_line_ref().len() as i32;
-            let was_at_end = self.view + self.cols >= length + 1;
+            let was_at_end = self.view + self.cols > length;
             self.cols = cols as i32 - self.prompt.len() as i32;
             if was_at_end {
                 self.view = length;
@@ -1222,7 +1222,7 @@ impl ChatPrompt {
                 } else {
                     self.cursor = new_cursor.min(old_cursor);
                     let start = self.cursor as usize;
-                    let end = start + (new_cursor - old_cursor).abs() as usize;
+                    let end = start + (new_cursor - old_cursor).unsigned_abs() as usize;
                     self.make_line_ref().drain(start..end);
                 }
                 self.cursor_len = 0;
@@ -1246,7 +1246,7 @@ impl ChatPrompt {
     /// can be fully shown set view to zero, else view <= line.len()+1-cols.
     fn clamp_view(&mut self) {
         let length = self.get_line_ref().len() as i32;
-        if length + 1 <= self.cols {
+        if length < self.cols {
             self.view = 0;
         } else {
             self.view = self.view.min(length + 1 - self.cols);

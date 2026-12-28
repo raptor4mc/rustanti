@@ -1,3 +1,18 @@
+#![allow()]
+#![allow()]
+#![allow()]
+#![allow()]
+#![allow()]
+#![allow()]
+#![allow()]
+#![allow()]
+#![allow()]
+#![allow()]
+#![allow()]
+#![allow()]
+#![allow()]
+#![allow()]
+#![allow()]
 //! Port of upstream unittest/test_map.cpp (1:1).
 //!
 //! SPDX-License-Identifier: LGPL-2.1-or-later

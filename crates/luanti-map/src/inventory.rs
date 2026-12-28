@@ -215,7 +215,7 @@ impl ItemStack {
 		stack
 	}
 
-	/// ItemStack::serialize
+    /// ItemStack::serialize
 	pub fn serialize(&self, os: &mut Writer, serialize_meta: bool) {
 		if self.is_empty() {
 			return;
@@ -251,7 +251,7 @@ impl ItemStack {
 		}
 	}
 
-	/// ItemStack::deSerialize(std::istream&, itemdef)
+    /// ItemStack::deSerialize(std::istream&, itemdef)
 	pub fn de_serialize(&mut self, is: &mut TextCursor<'_>, itemdef: Option<&ItemDefManager>) -> Result<()> {
 		self.clear();
 
@@ -610,7 +610,7 @@ impl ItemStack {
 		}
 		// If this is an empty item, it's an easy job.
 		else if self.is_empty() {
-			*self = newitem.clone();
+            *self = newitem.clone();
 			newitem.clear();
 		}
 		// If item name or metadata differs, bail out
@@ -665,8 +665,8 @@ impl ItemStack {
 		}
 
 		let fits = newitem.is_empty();
-		if let Some(rest) = restitem.as_deref_mut() {
-			*rest = newitem;
+		if let Some(rest) = restitem {
+            *rest = newitem;
 		}
 		fits
 	}
@@ -789,7 +789,7 @@ impl InventoryList {
 		self.set_modified(true);
 	}
 
-	/// InventoryList::serialize
+    /// InventoryList::serialize
 	pub fn serialize(&self, os: &mut Writer, _incremental: bool) {
 		os.raw(format!("Width {}\n", self.width).as_bytes());
 
@@ -806,7 +806,7 @@ impl InventoryList {
 		os.raw(b"EndInventoryList\n");
 	}
 
-	/// InventoryList::deSerialize
+    /// InventoryList::deSerialize
 	pub fn de_serialize(&mut self, is: &mut TextCursor<'_>, itemdef: Option<&ItemDefManager>) -> Result<()> {
 		self.set_modified(true);
 
@@ -857,10 +857,10 @@ impl InventoryList {
 
 		// Contents given to deSerialize() were not terminated properly:
 		// throw error.
-		return Err(SerializationError(format!(
+		Err(SerializationError(format!(
 			"Malformatted inventory list. list={}, read {} of {} ItemStacks.",
 			self.name, item_i, self.get_size()
-		)));
+		)))
 	}
 
 	pub fn get_name(&self) -> &str {
@@ -933,7 +933,7 @@ impl InventoryList {
 
 		/*
 			First try to find if it could be added to some existing items
-		*/
+        */
 		for i in 0..self.items.len() {
 			// Ignore empty slots
 			if self.items[i].is_empty() {
@@ -950,7 +950,7 @@ impl InventoryList {
 
 		/*
 			Then try to add it to empty slots
-		*/
+        */
 		for i in 0..self.items.len() {
 			// Ignore unempty slots
 			if !self.items[i].is_empty() {
@@ -996,7 +996,7 @@ impl InventoryList {
 	) -> bool {
 		if i as usize >= self.items.len() {
 			if let Some(rest) = restitem.as_deref_mut() {
-				*rest = newitem.clone();
+                *rest = newitem.clone();
 			}
 			return false;
 		}
@@ -1082,9 +1082,9 @@ impl InventoryList {
 		taken
 	}
 
-	/// moveItemSomewhere: like move_item, but without a fixed destination
-	/// index. `dest = None` means the same list (in-place move).
-	/// also with optional rollback recording
+    /// moveItemSomewhere: like move_item, but without a fixed destination
+    /// index. `dest = None` means the same list (in-place move).
+    /// also with optional rollback recording
 	pub fn move_item_somewhere(
 		&mut self,
 		i: u32,
@@ -1104,7 +1104,7 @@ impl InventoryList {
 			return;
 		}
 
-		let leftover = match dest.as_deref_mut() {
+		let leftover = match dest {
 			Some(d) => d.add_item(&item1, itemdef),
 			None => self.add_item(&item1, itemdef),
 		};
@@ -1119,11 +1119,11 @@ impl InventoryList {
 		}
 	}
 
-	/// moveItem: Move an item to a different list (or a different stack in
-	/// the same list). count is the maximum number of items to move (0 for
-	/// everything); returns the moved stack.
-	///
-	/// `dest = None` means the destination is this same list.
+    /// moveItem: Move an item to a different list (or a different stack in
+    /// the same list). count is the maximum number of items to move (0 for
+    /// everything); returns the moved stack.
+    ///
+    /// `dest = None` means the destination is this same list.
 	pub fn move_item(
 		&mut self,
 		i: u32,
@@ -1166,13 +1166,13 @@ impl InventoryList {
 			// Swap if no items could be moved
 			if moved.is_empty() && swap_if_needed {
 				// Tell that we swapped
-				if let Some(flag) = did_swap.as_deref_mut() {
-					*flag = true;
+				if let Some(flag) = did_swap {
+                    *flag = true;
 				}
 				// Take item from source list
 				moved = self.change_item(i, &ItemStack::default());
 				// Adding was not possible, swap the items.
-				let item2 = match dest.as_deref_mut() {
+				let item2 = match dest {
 					Some(d) => d.change_item(dest_i, &moved),
 					None => self.change_item(dest_i, &moved),
 				};
@@ -1227,8 +1227,8 @@ impl Inventory {
 		self.set_modified(true);
 	}
 
-	/// Inventory::serialize
-	/// Never ever serialize to disk using `incremental`!
+    /// Inventory::serialize
+    /// Never ever serialize to disk using `incremental`!
 	pub fn serialize(&self, os: &mut Writer, incremental: bool) {
 		for list in &self.lists {
 			if !incremental || list.check_modified() {
@@ -1244,7 +1244,7 @@ impl Inventory {
 		os.raw(b"EndInventory\n");
 	}
 
-	/// Inventory::deSerialize
+    /// Inventory::deSerialize
 	pub fn de_serialize(&mut self, is: &mut TextCursor<'_>, itemdef: Option<&ItemDefManager>) -> Result<()> {
 		let mut new_lists: Vec<usize> = Vec::new();
 
@@ -1325,7 +1325,7 @@ impl Inventory {
 		)))
 	}
 
-	/// Creates a new list if none exists or truncates existing lists
+    /// Creates a new list if none exists or truncates existing lists
 	pub fn add_list(&mut self, name: &str, size: u32) -> Option<&mut InventoryList> {
 		self.set_modified(true);
 

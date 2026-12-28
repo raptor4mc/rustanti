@@ -420,9 +420,7 @@ impl MapgenBase {
 
         // Decay light in each of the banks separately
         let mut light_day = light & 0x0F;
-        if light_day > 0 {
-            light_day -= 0x01;
-        }
+        light_day = light_day.saturating_sub(1);
         let mut light_night = light & 0xF0;
         if light_night > 0 {
             light_night -= 0x10;

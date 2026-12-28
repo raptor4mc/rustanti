@@ -327,7 +327,7 @@ fn inventory_move_craft_and_resend_over_the_wire() {
     let mut client = TestClient::new(&wire, addr);
     login_to_active(&mut client, &mut server, "player");
 
-    let peer = client.peer_id();
+    let _peer = client.peer_id();
 
     // Give the player 5 apples in main[0]
     {

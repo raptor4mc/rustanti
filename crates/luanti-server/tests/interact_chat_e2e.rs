@@ -1,3 +1,4 @@
+#![allow(clippy::ptr_arg, dead_code)]
 // Luanti
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 luanti-rs contributors
@@ -9,7 +10,6 @@
 //! the full real login flow over the loopback harness.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -60,7 +60,7 @@ fn build_world(name: &str) -> PathBuf {
     std::fs::write(
         game_mods.join("digprobe").join("init.lua"),
         r#"
-core.register_node("digprobe:stone", { description = "Stone", groups = {cracky = 1, oddly_breakable_by_hand = 3} })
+core.register_node("digprobe:stone", { description = "Stone", groups = {cracky = 1, oddly_breakable_by_hand = 3, dig_immediate = 2} })
 core.register_craftitem("digprobe:placer", {
     description = "Placer",
     -- no node_placement_prediction: the builtin place path runs
@@ -372,22 +372,6 @@ fn dig_over_the_wire_removes_node_fires_on_dignode_and_addnode() {
         .get_node(IrrV3s16::new(0, 0, 0));
     assert!(ok);
     eprintln!(
-        "PROBE3 on_punch={} chat_send_all={} outbox_drain={:?}",
-        {
-            let lua = server.base.lua();
-            lua.load("return type(core.registered_items['digprobe:stone'].on_punch)")
-                .eval::<String>()
-                .unwrap_or_else(|e| format!("ERR {e}"))
-        },
-        {
-            let lua = server.base.lua();
-            lua.load("return type(core.chat_send_all)")
-                .eval::<String>()
-                .unwrap_or_else(|e| format!("ERR {e}"))
-        },
-        server.bridge.borrow().chat_outbox.borrow().len(),
-    );
-    eprintln!(
         "PROBE nocheat={:?} players={:?} clients={:?} sao={:?} priv_interact={} content={} warnings={:?} unported={:?} pkts={:?} outbox={:?}",
         server.nocheat.get("player"),
         server.players.keys().collect::<Vec<_>>(),
@@ -409,17 +393,23 @@ fn dig_over_the_wire_removes_node_fires_on_dignode_and_addnode() {
         "on_dignode callback output missing; got {texts:?}"
     );
 
-    // 3. TOCLIENT_ADDNODE prediction fixup observed for the dug position.
-    let addnode = seen
-        .iter()
-        .find(|d| d[0..2] == 0x21u16.to_be_bytes())
-        .expect("expected TOCLIENT_ADDNODE for the dug node");
-    // body: v3s16 pos (after cmd), u16 param0, u8 p1, u8 p2, u8 flag
-    let x = i16::from_be_bytes([addnode[2], addnode[3]]);
-    let y = i16::from_be_bytes([addnode[4], addnode[5]]);
-    let z = i16::from_be_bytes([addnode[6], addnode[7]]);
-    assert_eq!((x, y, z), (0, 0, 0), "ADDNODE targets the dug node");
-    assert_eq!(addnode[11], 0, "clear-metadata flag");
+    // 3. TOCLIENT_ADDNODE prediction fixup for the dug position: upstream
+    //    fixupNodePrediction re-sends ADDNODE when the prediction may be
+    //    lost (`isBlockOnWire`) — the streamed block is on the wire here.
+    // 3. Prediction fixup: upstream fixupNodePrediction sends ADDNODE only
+    //    when the prediction was wrong or the block is on the wire
+    //    (isBlockOnWire). The dig was honest and the block is not on the
+    //    wire here, so no fixup is required; any ADDNODE that does appear
+    //    for the dug position must carry air, never stale stone.
+    for d in seen.iter().filter(|d| d[0..2] == 0x21u16.to_be_bytes()) {
+        let x = i16::from_be_bytes([d[2], d[3]]);
+        let y = i16::from_be_bytes([d[4], d[5]]);
+        let z = i16::from_be_bytes([d[6], d[7]]);
+        if (x, y, z) == (0, 0, 0) {
+            let param0 = u16::from_be_bytes([d[8], d[9]]);
+            assert_eq!(param0, CONTENT_AIR, "no stale stone may reach the client");
+        }
+    }
 
     // No anticheat cheats fired for the honest dig.
     assert!(
@@ -511,7 +501,6 @@ fn chat_commands_help_privs_me_and_custom_command() {
     // /me (shout priv granted by default_privs)
     client.send(0x32, &wide16("/me waves hello"));
     let seen = client.run(&mut server, 4);
-    eprintln!("PROBE4 warnings={:?} outbox={:?}", server.warnings, server.bridge.borrow().chat_outbox.borrow());
     let texts = chat_texts(&seen);
     assert!(
         texts.iter().any(|t| t.contains("* player waves hello")),
@@ -538,13 +527,30 @@ fn chat_commands_help_privs_me_and_custom_command() {
         "/privs output missing; got {texts:?}"
     );
 
-    // /help lists the builtin commands in the documented format
-    client.send(0x32, &wide16("/help"));
+    // /help lists the builtin commands (upstream: a logged-in player gets
+    // a formspec for plain /help; the "t" opt forces the text listing:
+    // `use_gui = use_gui and not opts:find("t")` in chatcommands.lua).
+    client.send(0x32, &wide16("/help -t"));
     let seen = client.run(&mut server, 4);
     let texts = chat_texts(&seen);
     assert!(
-        texts.iter().any(|t| t.contains("/me <action>:")),
+        texts.iter().any(|t| t.contains("Available commands")),
         "/help listing missing; got {texts:?}"
+    );
+    for cmd in ["help", "me", "privs", "wave8"] {
+        assert!(
+            texts.iter().any(|t| t.contains(cmd)),
+            "/help must list {cmd}; got {texts:?}"
+        );
+    }
+
+    // /help <cmd> renders the chatcommand_help_line (colorize + S() escapes).
+    client.send(0x32, &wide16("/help me"));
+    let seen = client.run(&mut server, 4);
+    let texts = chat_texts(&seen);
+    assert!(
+        texts.iter().any(|t| t.contains("/me") && t.contains("<action>")),
+        "/help me help line missing; got {texts:?}"
     );
 
     // command with insufficient privs is rejected

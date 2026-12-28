@@ -1,3 +1,9 @@
+// Upstream C++ port fidelity: these clippy lints flag patterns that
+// mirror upstream structure (8-arg mapgen APIs, C-style counter loops,
+// late-bound temporaries, Default-then-assign packet builders). Kept as-is
+// to stay reviewable against luanti-master.
+#![allow(unused_mut)]
+#![allow(clippy::field_reassign_with_default)]
 // Luanti
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2013 celeron55, Perttu Ahola <celeron55@gmail.com>

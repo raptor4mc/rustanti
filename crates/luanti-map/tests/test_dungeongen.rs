@@ -1,3 +1,4 @@
+#![allow(clippy::field_reassign_with_default)]
 //! Port of upstream dungeon-generation behavior tests. Upstream has no
 //! dedicated dungeongen unit test file (dungeon behavior is covered by the
 //! mapgen unit tests and real-world generation); these tests pin the quirks

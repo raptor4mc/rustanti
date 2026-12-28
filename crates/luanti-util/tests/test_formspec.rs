@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 // Luanti
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //

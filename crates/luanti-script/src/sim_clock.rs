@@ -13,33 +13,33 @@
 /// `os.time()` is derived from this clock as well.
 #[derive(Debug, Clone)]
 pub struct SimClock {
-	/// Fixed epoch used for `os.time()` (seconds since Unix epoch).
+    /// Fixed epoch used for `os.time()` (seconds since Unix epoch).
 	base_epoch_secs: i64,
 	micros: u64,
 }
 
 impl SimClock {
-	/// New clock frozen at the fixed deterministic base instant.
+    /// New clock frozen at the fixed deterministic base instant.
 	pub fn new() -> Self {
 		Self { base_epoch_secs: 0, micros: 0 }
 	}
 
-	/// New clock with an explicit base epoch for `os.time()`.
+    /// New clock with an explicit base epoch for `os.time()`.
 	pub fn with_base_epoch(base_epoch_secs: i64) -> Self {
 		Self { base_epoch_secs, micros: 0 }
 	}
 
-	/// Current time in microseconds (deterministic).
+    /// Current time in microseconds (deterministic).
 	pub fn now_micros(&self) -> u64 {
 		self.micros
 	}
 
-	/// Current `os.time()` value derived from the clock.
+    /// Current `os.time()` value derived from the clock.
 	pub fn now_epoch_secs(&self) -> i64 {
 		self.base_epoch_secs + (self.micros / 1_000_000) as i64
 	}
 
-	/// Advance the clock by `dt` seconds (e.g. one server step).
+    /// Advance the clock by `dt` seconds (e.g. one server step).
 	pub fn step(&mut self, dt_secs: f64) {
 		let dt = (dt_secs * 1_000_000.0).round().max(0.0) as u64;
 		self.micros += dt;

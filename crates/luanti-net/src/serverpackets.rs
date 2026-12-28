@@ -860,7 +860,7 @@ impl ToClientAnnounceMedia {
             return Err(PacketError("announce media truncated".into()));
         }
         remaining -= 2 + remote_len;
-        if remaining % 20 != 0 {
+        if !remaining.is_multiple_of(20) {
             return Err(PacketError(
                 "announce media: trailing bytes are not whole sha1 digests".into(),
             ));

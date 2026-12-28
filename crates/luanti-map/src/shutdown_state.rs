@@ -20,8 +20,8 @@ const SHUTDOWN_MSG_TIMES: [f32; 16] =
 /// Chat sink used by `tick` for the periodic countdown messages (upstream:
 /// `server->SendChatMessage(PEER_ID_INEXISTENT, periodicMsg)`).
 pub trait ShutdownMessenger {
-	/// Send a (wide-string-rendered) chat message to all players. The
-	/// message arrives as the UTF-8 form, like upstream `wide_to_utf8`.
+    /// Send a (wide-string-rendered) chat message to all players. The
+    /// message arrives as the UTF-8 form, like upstream `wide_to_utf8`.
 	fn send_chat_message(&mut self, message: &str);
 }
 
@@ -93,8 +93,8 @@ impl ShutdownState {
 mod tests {
 	use super::*;
 
-	/// Port of upstream `MockServer` usage in
-	/// `unittest/test_server_shutdown_state.cpp`.
+    /// Port of upstream `MockServer` usage in
+    /// `unittest/test_server_shutdown_state.cpp`.
 	struct MockServer {
 		sent: Vec<String>,
 	}

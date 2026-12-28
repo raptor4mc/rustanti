@@ -26,6 +26,7 @@ impl<T> Vector2<T> {
 }
 
 impl<T: PartialEq> Vector2<T> {
+    #[allow(clippy::should_implement_trait)] // mirrors upstream v2s16 operator==
     pub fn eq(&self, other: &Self) -> bool {
         self.x == other.x && self.y == other.y
     }
@@ -101,6 +102,7 @@ pub fn v3f_from(p: V3s16) -> V3f {
     V3f::from_v3s16(p)
 }
 
+#[allow(unused_macros)]
 macro_rules! impl_ops {
     ($t:ident, $tr_add:ty, $tr_sub:ty, $tr_mul:ty, $tr_div:ty) => {
         impl Add for $t {

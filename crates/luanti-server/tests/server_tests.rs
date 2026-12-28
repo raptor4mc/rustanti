@@ -1,3 +1,4 @@
+#![allow(clippy::field_reassign_with_default)]
 // Luanti
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 luanti-rs contributors
@@ -9,7 +10,6 @@
 //! registration counts after mod load.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -215,7 +215,7 @@ fn world_setup_creates_default_world_mt() {
     assert_eq!(mt, mt2);
     // missing --world is an error; --help is handled
     assert!(ServerConfig::parse_args(&[]).is_err());
-    let (cfg, help) = ServerConfig::parse_args(&["--help".to_string()]).unwrap();
+    let (_cfg, help) = ServerConfig::parse_args(&["--help".to_string()]).unwrap();
     assert!(help);
     assert!(ServerConfig::usage().contains("--world"));
 }
@@ -227,7 +227,7 @@ fn server_boots_world_and_registers_mod_content() {
     let wire = Rc::new(LoopbackWire::new());
     let addr = Address::Ipv4 { address: [10, 0, 0, 9], port: 31100 };
     let endpoint = wire.endpoint(addr);
-    let mut server = Server::new(cfg, endpoint).expect("server assembly");
+    let server = Server::new(cfg, endpoint).expect("server assembly");
 
     // Mod loaded + registered into the real registries
     assert_eq!(server.manager.get_mod_names(), vec!["gamecore"]);
@@ -252,7 +252,7 @@ fn first_srp_login_flow_over_loopback() {
     let mut client = TestClient::new(&wire, addr);
     client.connect();
     // Handshake: SET_PEER_ID
-    let seen = client.run(&mut server, 5);
+    let _seen = client.run(&mut server, 5);
     assert!(client.conn.get_peer_id() >= 2, "client must be assigned a peer id");
 
     // INIT -> TOCLIENT_HELLO with FIRST_SRP
@@ -302,12 +302,23 @@ fn first_srp_login_flow_over_loopback() {
     assert!(entry.privileges.contains(&"interact".to_string()));
     assert!(entry.privileges.contains(&"shout".to_string()));
 
-    // INIT2 -> definitions (unported packets recorded) + state machine
+    // INIT2 -> definitions are really sent now (wave 8a): byte-exact
+    // ITEMDEF/NODEDEF packets, so nothing is recorded as unported anymore.
     client.send(0x11, &[]);
-    let _ = client.run(&mut server, 3);
+    let seen_defs = client.run(&mut server, 3);
     assert_eq!(peer_state(&server, client.conn.get_peer_id()), ClientState::DefinitionsSent);
-    assert!(server.unported.iter().any(|s| s.contains("ITEM_DEF")));
-    assert!(server.unported.iter().any(|s| s.contains("NODE_DEF")));
+    assert!(
+        seen_defs.iter().any(|d| d[0..2] == 0x3du16.to_be_bytes()),
+        "TOCLIENT_ITEMDEF (0x3d) must be sent after INIT2"
+    );
+    assert!(
+        seen_defs.iter().any(|d| d[0..2] == 0x3au16.to_be_bytes()),
+        "TOCLIENT_NODEDEF (0x3a) must be sent after INIT2"
+    );
+    assert!(
+        !server.unported.iter().any(|s| s.contains("ITEM_DEF") || s.contains("NODE_DEF")),
+        "definitions are ported; unported must not list them"
+    );
 
     // Globalstep callbacks fired during server steps
     let lua = server.base.lua();
@@ -398,7 +409,7 @@ fn existing_srp_login_flow_with_wrong_password_denied() {
     assert_eq!(denied[2], 0, "AccessDenied reason 0 = WrongPassword");
     // DenyAccess kicks the peer: the client is gone from the server.
     assert_eq!(peer_state(&server, client.conn.get_peer_id()), ClientState::Invalid);
-    assert!(server.players.get("bob").is_none());
+    assert!(!server.players.contains_key("bob"));
 }
 
 #[test]

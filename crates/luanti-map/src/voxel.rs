@@ -497,7 +497,7 @@ impl VoxelManipulator {
                     o.push_str("^     ");
                 } else if y == self.m_area.min_edge.y + 1 {
                     o.push_str("|     ");
-                } else if y == self.m_area.min_edge.y + 0 {
+                } else if y == self.m_area.min_edge.y {
                     o.push_str("y x-> ");
                 } else {
                     o.push_str("      ");

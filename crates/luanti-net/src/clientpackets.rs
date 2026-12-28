@@ -1137,7 +1137,7 @@ fn handle_set_sky<E: ClientPacketSink>(sink: &mut E, pkt: &NetworkPacket) -> Pac
         for _ in 0..count {
             sky.textures.push(pkt.get_string16()?);
         }
-        sky.clouds = pkt.get_bool()? != false;
+        sky.clouds = pkt.get_bool()?;
 
         let mut sun = skybox_defaults::sun_defaults();
         let mut moon = skybox_defaults::moon_defaults();

@@ -762,7 +762,7 @@ impl<T: Transport> Server<T> {
         args: Vec<mlua::Value>,
     ) -> luanti_script::ScriptResult<Option<mlua::Value>> {
         let lua = self.base.lua();
-        let cb: Option<mlua::Function> = lua
+        let get_cb: mlua::Function = lua
             .load(
                 r#"
                 local nodename, cbname = ...
@@ -774,7 +774,14 @@ impl<T: Transport> Server<T> {
                 "#,
             )
             .set_name("=get_item_callback")
-            .eval()
+            .into_function()
+            .map_err(|e| {
+                luanti_script::ScriptError::new(
+                    luanti_script::common::c_internal::lua_error_to_string(e),
+                )
+            })?;
+        let cb: Option<mlua::Function> = get_cb
+            .call((nodename, cbname))
             .map_err(|e| {
                 luanti_script::ScriptError::new(
                     luanti_script::common::c_internal::lua_error_to_string(e),
@@ -1117,7 +1124,7 @@ impl<T: Transport> Server<T> {
     /// Record a not-yet-ported upstream path (see README omissions).
     pub fn record_unported(&mut self, what: &str) {
         let key = what.to_string();
-        if !self.unported.iter().any(|s| *s == key) {
+        if !self.unported.contains(&key) {
             self.unported.push(key);
         }
     }
@@ -1322,7 +1329,7 @@ impl<T: Transport> ServerPacketHandlerEnv for Server<T> {
                     // Online set for core.player_exists (env->getPlayer).
                     let bridge = self.bridge.borrow_mut();
                     let mut online = bridge.online.borrow_mut();
-                    if !online.iter().any(|n| *n == name) {
+                    if !online.contains(&name) {
                         online.push(name.clone());
                     }
                 }
@@ -2521,7 +2528,7 @@ impl<T: Transport> crate::player_inventory::InventoryHost for Server<T> {
             MapInventoryLocation::Detached(_) => {
                 let invs = self.base.inventories();
                 let mut invs = invs.borrow_mut();
-                invs.inventory_mut(loc).map(|inv| f(inv))
+                invs.inventory_mut(loc).map(f)
             }
             _ => None,
         }

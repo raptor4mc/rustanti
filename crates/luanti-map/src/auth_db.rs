@@ -89,7 +89,7 @@ impl AuthDatabaseFiles {
                     .split(|c: char| !c.is_ascii_digit() && c != '-' && c != '+')
                     .next()
                     .and_then(|s| s.parse::<i64>().ok())
-                    .unwrap_or_else(|| {
+                    .unwrap_or({
                         // atol stops at first non-digit; approximate with
                         // leading parse
                         0

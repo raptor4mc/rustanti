@@ -1,3 +1,4 @@
+#![allow(unused_imports)]
 //! 1:1 unittest port of upstream `unittest/test_voxelalgorithms.cpp`
 //! (TestVoxelAlgorithms), plus a bulk-vs-incremental light-update
 //! equivalence check.

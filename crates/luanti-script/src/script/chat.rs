@@ -19,11 +19,11 @@ use crate::cpp_api::s_base::ScriptApiBase;
 use crate::ScriptResult;
 /// Chat sink used by the Lua-facing send helpers (upstream `Server`).
 pub trait ChatSender {
-	/// Send a chat message to every connected player (upstream
-	/// `Server::notifyPlayers(utf8_to_wide(text))`).
+    /// Send a chat message to every connected player (upstream
+    /// `Server::notifyPlayers(utf8_to_wide(text))`).
 	fn send_chat_all(&mut self, message: &str);
-	/// Send a chat message to one player by name (upstream
-	/// `Server::notifyPlayer(name, utf8_to_wide(text))`).
+    /// Send a chat message to one player by name (upstream
+    /// `Server::notifyPlayer(name, utf8_to_wide(text))`).
 	fn send_chat_player(&mut self, name: &str, message: &str);
 }
 

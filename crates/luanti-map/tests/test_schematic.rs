@@ -1,3 +1,4 @@
+#![allow(clippy::field_reassign_with_default)]
 //! Port of `unittest/test_schematic.cpp` plus byte-exact mts roundtrip tests
 //! with hand-computed buffers.
 //!

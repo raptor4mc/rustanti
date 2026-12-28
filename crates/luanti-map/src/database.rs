@@ -211,7 +211,7 @@ fn hex_encode(data: &[u8]) -> String {
 }
 
 fn hex_decode(s: &str) -> Result<Vec<u8>, ()> {
-    if s.len() % 2 != 0 {
+    if !s.len().is_multiple_of(2) {
         return Err(());
     }
     (0..s.len())
@@ -280,11 +280,9 @@ impl DatabaseSqlite3 {
         let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(1)) else {
             return false;
         };
-        for row in rows {
-            if let Ok(name) = row {
-                if name == column {
-                    return true;
-                }
+        for name in rows.flatten() {
+            if name == column {
+                return true;
             }
         }
         false
@@ -387,10 +385,8 @@ impl MapDatabase for DatabaseSqlite3 {
             }) else {
                 return;
             };
-            for row in rows {
-                if let Ok(p) = row {
-                    dst.push(p);
-                }
+            for p in rows.flatten() {
+                dst.push(p);
             }
         } else {
             let Ok(mut stmt) = conn.prepare("SELECT `pos` FROM `blocks`") else {
@@ -399,10 +395,8 @@ impl MapDatabase for DatabaseSqlite3 {
             let Ok(rows) = stmt.query_map([], |row| row.get::<_, i64>(0)) else {
                 return;
             };
-            for row in rows {
-                if let Ok(pos) = row {
-                    dst.push(get_integer_as_block(pos));
-                }
+            for pos in rows.flatten() {
+                dst.push(get_integer_as_block(pos));
             }
         }
     }

@@ -1,3 +1,4 @@
+#![allow(dead_code, unused_imports)]
 // Luanti
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 luanti-rs contributors
@@ -32,7 +33,7 @@ use luanti_map::mapnode::MapNode;
 use luanti_map::player_db::{PlayerDatabase, PlayerDatabaseFiles};
 use luanti_net::connection::PEER_ID_SERVER;
 use luanti_net::serverhandler::{
-    ClientState, ClientStateEvent, ServerPacketHandlerEnv, SER_FMT_VER_INVALID,
+    ClientState, ServerPacketHandlerEnv,
 };
 use luanti_net::serverpackets::{
     ToClientAuthAccept, ToClientBlockData, ToClientDefBlob, ToClientHello,
@@ -495,7 +496,7 @@ fn full_dedicated_server_lifecycle_e2e() {
     // wstring message, u64 timestamp. The wave-8 chat hook may deliver the
     // /help reply first, so parse each chat packet structurally and scan
     // for our broadcast.
-    let text = seen
+    let _text = seen
         .iter()
         .filter(|d| d[0..2] == 0x000Du16.to_be_bytes())
         .find_map(|d| {
@@ -552,7 +553,7 @@ fn full_dedicated_server_lifecycle_e2e() {
     server.mod_storage.borrow_mut().end_save();
     let db2: Rc<RefCell<ModStorageDatabaseFiles>> =
         Rc::new(RefCell::new(ModStorageDatabaseFiles::new(&world)));
-    let mut probe = ModStorage::new("storage_probe", db2.clone());
+    let probe = ModStorage::new("storage_probe", db2.clone());
     assert_eq!(probe.get_string_raw("marker").as_deref(), Some("wave7"));
     {
         let mut db2_ref = db2.borrow_mut();

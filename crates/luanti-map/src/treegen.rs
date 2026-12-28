@@ -335,8 +335,7 @@ pub fn make_tree(vmanip: &mut MmVManip, p0: V3s16, is_apple_tree: bool, ndef: &N
                 if vmanip.vm.m_area.contains(pp)
                     && (vmanip.vm.m_data[vi].get_content() == CONTENT_AIR
                         || vmanip.vm.m_data[vi].get_content() == CONTENT_IGNORE)
-                {
-                    if leaves_d[i] == 1 {
+                    && leaves_d[i] == 1 {
                         // Quirk: the apple PRNG call is only made for placed
                         // leaves, so the call order depends on the leaves mask.
                         let is_apple = pr.range(0, 99).unwrap_or(0) < 10;
@@ -346,7 +345,6 @@ pub fn make_tree(vmanip: &mut MmVManip, p0: V3s16, is_apple_tree: bool, ndef: &N
                             vmanip.vm.m_data[vi] = leavesnode;
                         }
                     }
-                }
                 vi += 1;
                 i += 1;
             }
@@ -461,11 +459,9 @@ pub fn make_jungletree(vmanip: &mut MmVManip, p0: V3s16, ndef: &NodeDefManager, 
                 if vmanip.vm.m_area.contains(pp)
                     && (vmanip.vm.m_data[vi].get_content() == CONTENT_AIR
                         || vmanip.vm.m_data[vi].get_content() == CONTENT_IGNORE)
-                {
-                    if leaves_d[i] == 1 {
+                    && leaves_d[i] == 1 {
                         vmanip.vm.m_data[vi] = leavesnode;
                     }
-                }
                 vi += 1;
                 i += 1;
             }

@@ -126,7 +126,7 @@ fn test_files_defaults_when_keys_missing() {
     let text = "name = Legacy\nposition = (0,0,0)\nPlayerArgsEnd\nEndInventory\n";
     let mut p = RemotePlayer::new("Legacy");
     let mut sao = PlayerSao::default();
-    deserialize_player(&mut p, &text, "Legacy", Some(&mut sao)).expect("deserialize");
+    deserialize_player(&mut p, text, "Legacy", Some(&mut sao)).expect("deserialize");
     assert_eq!(p.get_name(), "Legacy");
     assert_eq!(sao.get_hp(), 20, "hp must default to PLAYER_MAX_HP_DEFAULT");
     assert_eq!(sao.get_base_position(), V3f::new(0.0, 0.0, 0.0));
@@ -140,7 +140,7 @@ fn test_files_missing_args_end_is_error() {
     let mut sao = PlayerSao::default();
     let r = deserialize_player(&mut p, text, "Broken", Some(&mut sao));
     assert!(r.is_err());
-    let msg = format!("{}", r.err().expect("err"));
+    let msg = format!("{}", r.expect_err("err"));
     assert!(msg.contains("PlayerArgsEnd"), "message: {msg}");
 }
 

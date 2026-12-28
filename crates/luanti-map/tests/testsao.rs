@@ -1,3 +1,4 @@
+#![allow(clippy::field_reassign_with_default)]
 //! Port of upstream `unittest/test_sao.cpp`, `unittest/test_activeobject.cpp`
 //! plus unit tests for the SAO stack (`UnitSAO`/`LuaEntitySAO`), object
 //! properties and `ServerEnvironment` static-object persistence.
@@ -1156,7 +1157,7 @@ fn test_sao_unknown_entity_removed_on_punch() {
 fn test_sao_set_base_position_notifies_env() {
     let mut env = make_env();
     let obj = add_entity(&mut env, V3f::new(0.0, 0.0, 0.0), "test:static").unwrap();
-    let newpos = V3f::new(16.0 * 3.0 as f32, 0.0, 0.0);
+    let newpos = V3f::new(16.0 * 3.0_f32, 0.0, 0.0);
     obj.borrow_mut().set_base_position(newpos, &mut env);
     assert_eq!(obj.borrow().get_base_position(), newpos);
 }

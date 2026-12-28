@@ -6,7 +6,6 @@
 
 use crate::hex::{hex_digit_decode, hex_encode};
 use crate::numeric::murmur_hash_64_ua;
-use crate::strfnd::BasicStrfnd;
 use crate::vector::V3f;
 
 /// Upstream `wchar_t` on supported platforms; strings are sequences of these.
@@ -84,7 +83,7 @@ pub fn my_tolower_wide(c: u32) -> u32 {
 pub fn pad_string_right(s: &str, len: usize) -> String {
     let mut s = s.to_string();
     if len > s.len() {
-        s.extend(std::iter::repeat(' ').take(len - s.len()));
+        s.extend(std::iter::repeat_n(' ', len - s.len()));
     }
     s
 }
@@ -330,6 +329,7 @@ pub fn mystoi(s: &str) -> i32 {
 
 /// C atof(3)/strtod(3) prefix semantics for floats.
 /// Returns None if no conversion could be performed.
+#[allow(unused_assignments)] // upstream u16 conversion loop assigns before overwrite
 pub fn c_strtod_prefix(s: &str) -> Option<f64> {
     let t = s.trim_start();
     let b = t.as_bytes();
@@ -457,10 +457,7 @@ pub fn c_strtod_prefix(s: &str) -> Option<f64> {
         Ok(v) => Some(v),
         Err(_) => {
             // Fall back: parse mantissa only
-            match text.parse::<f64>() {
-                Ok(v) => Some(v),
-                Err(_) => None,
-            }
+            text.parse::<f64>().ok()
         }
     }
 }
@@ -744,7 +741,7 @@ pub fn wrap_rows(from: &str, row_len: usize, has_color_codes: bool) -> String {
                 last_color_code = "\x1b".to_string();
             } else {
                 // Wrap string after last inner byte of char
-                if character_idx > 0 && character_idx % row_len == 0 {
+                if character_idx > 0 && character_idx.is_multiple_of(row_len) {
                     to.push('\n');
                     to.push_str(&last_color_code);
                 }
@@ -898,7 +895,7 @@ pub fn duration_to_string(mut sec: i32) -> String {
     sec %= 60;
     let mut hour = min / 60;
     min %= 60;
-    let mut day = hour / 24;
+    let day = hour / 24;
     hour %= 24;
 
     if day > 0 {
@@ -946,6 +943,7 @@ pub fn str_join(list: &[String], delimiter: &str) -> String {
 /// @brief turn string into a map seed. either directly if it's a number or by hashing it.
 pub fn read_seed(s: &str) -> u64 {
     let t = s.trim_start();
+    #[allow(clippy::manual_strip)] // byte-exact port of upstream strtoull prefix handling
     if t.starts_with("0x") {
         let (num, all) = c_strtoull_prefix(t, 16);
         if all && !t[2..].is_empty() {
@@ -976,7 +974,9 @@ pub fn mystrlcpy(dst: &mut [u8], src: &[u8]) -> usize {
 // not available in this port, so the template is passed through unchanged
 // (equivalent to upstream with a null Translations object).
 
-fn translate_string_inner(s: &[u32], translations: Option<&dyn Fn(&str, &[u32], bool, u64) -> WString>,
+#[allow(clippy::type_complexity)] // the translator callback mirrors upstream ITranslator
+type TranslateFn = dyn Fn(&str, &[u32], bool, u64) -> WString;
+fn translate_string_inner(s: &[u32], translations: Option<&TranslateFn>,
     textdomain: &WString, i: &mut usize, res: &mut WString, use_plural: bool, number: u64) {
     let mut args: Vec<WString> = Vec::new();
     let mut arg_number: u32 = 1;
@@ -1035,7 +1035,7 @@ fn translate_string_inner(s: &[u32], translations: Option<&dyn Fn(&str, &[u32], 
                 continue;
             }
             output.push('@' as u32);
-            output.push(arg_number as u32 + '0' as u32);
+            output.push(arg_number + '0' as u32);
             arg_number += 1;
             let mut arg: WString = Vec::new();
             translate_all(s, i, translations, &mut arg);
@@ -1083,7 +1083,7 @@ fn translate_string_inner(s: &[u32], translations: Option<&dyn Fn(&str, &[u32], 
 }
 
 fn translate_all(s: &[u32], i: &mut usize,
-    translations: Option<&dyn Fn(&str, &[u32], bool, u64) -> WString>, res: &mut WString) {
+    translations: Option<&TranslateFn>, res: &mut WString) {
     res.clear();
     while *i < s.len() {
         // Not an escape sequence: just add the character.
@@ -1212,16 +1212,18 @@ pub fn sanitize_dir_name(s: &str, optional_prefix: &str) -> String {
         (Some(a), Some(b)) => (a, b),
         _ => (safe_name.len(), safe_name.len()),
     };
+    #[allow(clippy::needless_range_loop)] // mirrors upstream ws_safe_path loop bounds
     for i in 0..start {
         safe_name[i] = '_';
     }
+    #[allow(clippy::needless_range_loop)] // mirrors upstream ws_safe_path loop bounds
     for i in end + 1..safe_name.len() {
         safe_name[i] = '_';
     }
 
     // Replace other disallowed characters with underscores
     for c in safe_name.iter_mut() {
-        let is_valid = if *c < ' ' as char {
+        let is_valid = if *c < ' ' {
             false
         } else if *c < '\u{80}' {
             !DISALLOWED_PATH_CHARS.contains(*c)
@@ -1298,7 +1300,7 @@ pub fn str_to_v3f(s: &str) -> Option<V3f> {
     // Upstream uses an istream: skip whitespace, parse float, expect ' ' or ','
     let mut it = s.char_indices().peekable();
 
-    let mut parse_float = |it: &mut std::iter::Peekable<std::str::CharIndices>| -> Option<f32> {
+    let parse_float = |it: &mut std::iter::Peekable<std::str::CharIndices>| -> Option<f32> {
         while let Some(&(_, c)) = it.peek() {
             if c.is_whitespace() {
                 it.next();

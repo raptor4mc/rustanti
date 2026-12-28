@@ -1,3 +1,4 @@
+#![allow(clippy::field_reassign_with_default)]
 // Luanti
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
@@ -376,13 +377,13 @@ fn test_itemdef_manager_wire_roundtrip() {
 	let mut back = ItemDefManager::new();
 	back.de_serialize(&mut is, 44).expect("deSerialize failed");
 
-	assert_eq!(back.is_known("default:stone"), true);
+	assert!(back.is_known("default:stone"));
 	assert_eq!(back.get_alias("StonesRUs"), "default:stone");
 	// alias resolution through get()
 	assert_eq!(back.get("StonesRUs").name, "default:stone");
 	// unknown falls back to the "unknown" builtin
 	assert_eq!(back.get("nonexistent").name, "unknown");
-	assert_eq!(back.is_known("nonexistent"), false);
+	assert!(!back.is_known("nonexistent"));
 
 	// all builtins present
 	for name in ["", "unknown", "air", "ignore"] {

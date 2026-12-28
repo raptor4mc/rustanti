@@ -1,3 +1,4 @@
+#![allow(clippy::field_reassign_with_default)]
 // Luanti
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2010-2013 kwolekr, Ryan Kwolek <kwolekr@minetest.net>
@@ -371,7 +372,7 @@ fn test_caves_randomwalk_deterministic() {
     let b = run();
     assert_eq!(a, b);
     // The cave must actually have carved something
-    assert!(a.iter().any(|&c| c == CONTENT_AIR));
+    assert!(a.contains(&CONTENT_AIR));
 }
 
 #[test]
@@ -393,7 +394,7 @@ fn test_caves_v6_deterministic() {
     let a = run();
     let b = run();
     assert_eq!(a, b);
-    assert!(a.iter().any(|&c| c == CONTENT_AIR));
+    assert!(a.contains(&CONTENT_AIR));
 }
 
 #[test]

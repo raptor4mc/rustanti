@@ -239,6 +239,7 @@ fn blockpos_over_max_limit(p: V3s16) -> bool {
 /// send budget was exhausted).
 #[allow(clippy::result_unit_err, clippy::too_many_arguments)] // mirrors upstream signature
 pub fn get_next_blocks(
+#[allow(unused_assignments)] // upstream GetNextBlocks keeps the reassignments
     client: &mut BlockSendState,
     peer_id: u16,
     player_name: &str,

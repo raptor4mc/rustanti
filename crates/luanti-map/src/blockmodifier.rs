@@ -245,6 +245,7 @@ impl AbmHandler {
     /// Returns the number of objects in the block, and also in `wider` the
     /// number of objects in the block and all its neighbors. The latter may
     /// be an estimate if any neighbors are unloaded.
+    #[allow(clippy::manual_checked_ops)] // mirrors upstream craftdef.cpp arithmetic
     pub fn count_objects(map: &mut Map, blockpos: V3s16) -> (u32, u32) {
         let mut wider = 0u32;
         let mut wider_unknown_count = 0u32;
@@ -363,7 +364,7 @@ impl AbmHandler {
                             continue;
                         }
 
-                        if myrand() % aabm.chance as u32 != 0 {
+                        if !myrand().is_multiple_of(aabm.chance as u32) {
                             continue;
                         }
 
@@ -907,14 +908,8 @@ impl LbmToRun {
 /// step). Mirrors the upstream split where `ServerEnvironment` calls into
 /// `LBMManager` and `ABMHandler` directly; kept as a facade so the
 /// environment only needs one collaborator object.
+#[derive(Default)]
 pub struct ModEffector {
     pub lbm_mgr: LbmManager,
 }
 
-impl Default for ModEffector {
-    fn default() -> Self {
-        ModEffector {
-            lbm_mgr: LbmManager::default(),
-        }
-    }
-}

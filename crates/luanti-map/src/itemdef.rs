@@ -173,7 +173,7 @@ pub enum TouchInteractionMode {
 	#[default]
 	LongDigShortPlace = 0,
 	ShortDigLongPlace = 1,
-	/// Meaning depends on client-side settings
+    /// Meaning depends on client-side settings
 	User = 2,
 }
 
@@ -204,12 +204,12 @@ impl TouchInteraction {
 		}
 	}
 
-	/// Returns the right mode for the pointed thing and resolves any occurrence
-	/// of TouchInteractionMode::User into an actual mode.
-	///
-	/// `touch_punch_gesture_long_tap` stands in for the client-side
-	/// "touch_punch_gesture" setting being "long_tap" (settings are not
-	/// available in this library).
+    /// Returns the right mode for the pointed thing and resolves any occurrence
+    /// of TouchInteractionMode::User into an actual mode.
+    ///
+    /// `touch_punch_gesture_long_tap` stands in for the client-side
+    /// "touch_punch_gesture" setting being "long_tap" (settings are not
+    /// available in this library).
 	pub fn get_mode(
 		&self,
 		selected_def: &ItemDefinition,
@@ -318,7 +318,7 @@ impl ItemImageDef {
 pub struct ItemDefinition {
 	/*
 		Basic item properties
-	*/
+    */
 	pub type_: ItemType,
 	pub name: String, // "" = hand
 	pub description: String, // Shown in tooltip.
@@ -326,7 +326,7 @@ pub struct ItemDefinition {
 
 	/*
 		Visual properties
-	*/
+    */
 	pub inventory_image: ItemImageDef, // Optional for nodes, mandatory for tools/craftitems
 	pub inventory_overlay: ItemImageDef, // Overlay of inventory_image.
 	pub wield_image: ItemImageDef, // If empty, inventory_image or mesh (only nodes) is used
@@ -337,7 +337,7 @@ pub struct ItemDefinition {
 
 	/*
 		Item stack and interaction properties
-	*/
+    */
 	pub stack_max: u16,
 	pub usable: bool,
 	pub liquids_pointable: bool,
@@ -414,7 +414,7 @@ impl ItemDefinition {
 	}
 
 	pub fn reset(&mut self) {
-		*self = Self::empty();
+        *self = Self::empty();
 	}
 
 	pub fn serialize(&self, os: &mut Writer, protocol_version: u16) {
@@ -641,7 +641,7 @@ pub trait ItemDefManagerLike {
 pub struct TextureOverride {
 	pub id: String,
 	pub texture: String,
-	/// bit 0: inventory, bit 1: wield
+    /// bit 0: inventory, bit 1: wield
 	pub targets: u8,
 }
 
@@ -728,7 +728,7 @@ impl ItemDefManager {
 		self.item_definitions.insert("ignore".to_string(), ignore_def);
 	}
 
-	/// Register item definition
+    /// Register item definition
 	pub fn register_item(&mut self, def: &ItemDefinition) {
 		// Ensure that the "" item (the hand) always has ToolCapabilities
 		if def.name.is_empty() && def.tool_capabilities.is_none() {
@@ -746,8 +746,8 @@ impl ItemDefManager {
 		self.item_definitions.remove(name);
 	}
 
-	/// Set an alias so that items named `name` will load as `convert_to`.
-	/// Alias is not set if `name` has already been defined.
+    /// Set an alias so that items named `name` will load as `convert_to`.
+    /// Alias is not set if `name` has already been defined.
 	pub fn register_alias(&mut self, name: &str, convert_to: &str) {
 		if !self.item_definitions.contains_key(name) {
 			self.aliases.insert(name.to_string(), convert_to.to_string());
@@ -870,10 +870,10 @@ pub fn item_def_groups(def: &ItemDefinition, group: &str) -> i32 {
 mod tests {
 	use super::*;
 
-	/// Hand-built expected buffer for a default `ItemDefinition` (v6 wire
-	/// format) at protocol 51: 116 bytes. Byte order is big-endian
-	/// (util/serialize.h `htobe16`/`htobe32`), like every upstream
-	/// `writeU16`/`writeU32`/`writeF32`.
+    /// Hand-built expected buffer for a default `ItemDefinition` (v6 wire
+    /// format) at protocol 51: 116 bytes. Byte order is big-endian
+    /// (util/serialize.h `htobe16`/`htobe32`), like every upstream
+    /// `writeU16`/`writeU32`/`writeF32`.
 	const EXPECTED_PV51: [u8; 116] = [
 		0x06, // version 6
 		0x00, // type ITEM_NONE
@@ -916,9 +916,9 @@ mod tests {
 		0x00, // wear_bar_params absent
 	];
 
-	/// Protocol 43 variant: image defs lose the animation byte (4×) and the
-	/// legacy `place_param2` u8 is appended after `short_description` — 113
-	/// bytes (asserted field-wise in `item_definition_pv43_quirks`).
+    /// Protocol 43 variant: image defs lose the animation byte (4×) and the
+    /// legacy `place_param2` u8 is appended after `short_description` — 113
+    /// bytes (asserted field-wise in `item_definition_pv43_quirks`).
 
 	#[test]
 	fn item_definition_default_serializes_pv51_byte_exact() {

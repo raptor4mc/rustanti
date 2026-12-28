@@ -230,8 +230,8 @@ impl<'a> DungeonGen<'a> {
             for y in nmin.y..=nmax.y {
                 let mut i = vm.m_area.index(nmin.x, y, z);
                 for x in nmin.x..=nmax.x {
-                    if vm.m_data[i as usize].get_content() == self.dp.c_wall {
-                        if luanti_util::noise::noise_fractal_3d(
+                    if vm.m_data[i as usize].get_content() == self.dp.c_wall
+                        && luanti_util::noise::noise_fractal_3d(
                             &self.dp.np_alt_wall,
                             x as f32,
                             y as f32,
@@ -241,7 +241,6 @@ impl<'a> DungeonGen<'a> {
                         {
                             vm.m_data[i as usize].set_content(self.dp.c_alt_wall);
                         }
-                    }
                     i += 1;
                 }
             }
@@ -275,9 +274,9 @@ impl<'a> DungeonGen<'a> {
             // start_padding is used to disallow starting the generation of
             // a dungeon in a neighboring generation chunk
             roomplace = vm.m_area.min_edge + start_padding;
-            roomplace.z += prange(&mut self.random, 0, areasize.z as i32 - roomsize.z as i32 - start_padding.z as i32) as i16;
-            roomplace.y += prange(&mut self.random, 0, areasize.y as i32 - roomsize.y as i32 - start_padding.y as i32) as i16;
-            roomplace.x += prange(&mut self.random, 0, areasize.x as i32 - roomsize.x as i32 - start_padding.x as i32) as i16;
+            roomplace.z += prange(&mut self.random, 0, areasize.z - roomsize.z as i32 - start_padding.z as i32) as i16;
+            roomplace.y += prange(&mut self.random, 0, areasize.y - roomsize.y as i32 - start_padding.y as i32) as i16;
+            roomplace.x += prange(&mut self.random, 0, areasize.x - roomsize.x as i32 - start_padding.x as i32) as i16;
 
             /*
                 Check that we're not putting the room to an unknown place,
@@ -352,7 +351,7 @@ impl<'a> DungeonGen<'a> {
                 self.make_door(vm, doorplace, doordir);
             } else {
                 // Don't actually make a door
-                doorplace = doorplace - doordir;
+                doorplace -= doordir;
             }
 
             // Make a random corridor starting from the door
@@ -387,7 +386,7 @@ impl<'a> DungeonGen<'a> {
                 self.make_door(vm, room_doorplace, room_doordir);
             } else {
                 // Don't actually make a door
-                roomplace = roomplace - room_doordir;
+                roomplace -= room_doordir;
             }
         }
     }
@@ -564,14 +563,14 @@ impl<'a> DungeonGen<'a> {
         let mut partcount: u32 = 0;
         let mut make_stairs: i16 = 0;
 
-        if self.random.next() % 2 == 0 && partlength >= 3 {
-            make_stairs = if self.random.next() % 2 != 0 { 1 } else { -1 };
+        if self.random.next().is_multiple_of(2) && partlength >= 3 {
+            make_stairs = if !self.random.next().is_multiple_of(2) { 1 } else { -1 };
         }
 
         for i in 0..length {
             let mut p = p0 + dir;
             if partcount != 0 {
-                p.y += make_stairs as i16;
+                p.y += make_stairs;
             }
 
             // Check segment of minimum size corridor is in voxelmanip
@@ -677,8 +676,8 @@ impl<'a> DungeonGen<'a> {
                 partlength = prange(&mut self.random, 1, length as i32) as u32;
 
                 make_stairs = 0;
-                if self.random.next() % 2 == 0 && partlength >= 3 {
-                    make_stairs = if self.random.next() % 2 != 0 { 1 } else { -1 };
+                if self.random.next().is_multiple_of(2) && partlength >= 3 {
+                    make_stairs = if !self.random.next().is_multiple_of(2) { 1 } else { -1 };
                 }
             }
         }
@@ -845,7 +844,7 @@ impl<'a> DungeonGen<'a> {
 /// be (0,0,0).
 pub fn rand_ortho_dir(random: &mut PseudoRandom, diagonal_dirs: bool) -> crate::irr_math::V3s16 {
     // Make diagonal directions somewhat rare
-    if diagonal_dirs && (random.next() % 4 == 0) {
+    if diagonal_dirs && random.next().is_multiple_of(4) {
         let mut dir = crate::irr_math::V3s16::new(0, 0, 0);
         let mut trycount = 0;
 
@@ -864,15 +863,15 @@ pub fn rand_ortho_dir(random: &mut PseudoRandom, diagonal_dirs: bool) -> crate::
         return dir;
     }
 
-    if random.next() % 2 == 0 {
-        return if random.next() % 2 != 0 {
+    if random.next().is_multiple_of(2) {
+        return if !random.next().is_multiple_of(2) {
             crate::irr_math::V3s16::new(-1, 0, 0)
         } else {
             crate::irr_math::V3s16::new(1, 0, 0)
         };
     }
 
-    if random.next() % 2 != 0 {
+    if !random.next().is_multiple_of(2) {
         crate::irr_math::V3s16::new(0, 0, -1)
     } else {
         crate::irr_math::V3s16::new(0, 0, 1)
@@ -897,7 +896,6 @@ pub fn random_turn(random: &mut PseudoRandom, dir: &mut crate::irr_math::V3s16) 
     let turn = prange(random, 0, 2);
     if turn == 0 {
         // Go straight: nothing to do
-        return;
     } else if turn == 1 {
         // Turn right
         *dir = turn_xz(*dir, 0);

@@ -275,7 +275,7 @@ pub enum BlendMode {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct WearBarParams {
-	/// Sorted by key, emulating std::map<f32, SColor>
+    /// Sorted by key, emulating std::map<f32, SColor>
 	pub color_stops: Vec<(f32, SColor)>,
 	pub blend: BlendMode,
 }

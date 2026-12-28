@@ -155,7 +155,7 @@ pub fn write_s64(data: &mut [u8], i: i64) {
 }
 
 pub fn write_f1000(data: &mut [u8], i: f32) {
-    debug_assert!(i >= F1000_MIN && i <= F1000_MAX);
+    debug_assert!((F1000_MIN..=F1000_MAX).contains(&i));
     write_s32(data, (i * FIXEDPOINT_FACTOR) as i32);
 }
 
@@ -215,8 +215,8 @@ pub fn clamp_to_f1000_v3f(v: V3f) -> V3f {
     V3f::new(clamp_to_f1000(v.x), clamp_to_f1000(v.y), clamp_to_f1000(v.z))
 }
 
-//// More serialization stuff ////
-
+/// More serialization stuff
+///
 /// Creates a string with the length as the first two bytes
 pub fn serialize_string16(plain: &[u8]) -> Result<Vec<u8>, SerializationError> {
     let len = plain.len();

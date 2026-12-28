@@ -389,6 +389,7 @@ impl<T: Scalar> CMatrix4<T> {
         self
     }
 
+    #[allow(clippy::neg_cmp_op_on_partial_ord)] // upstream is_equals uses !(..<=..)
     fn get_rotation(&self, scale_: &Vector3d<T>, degrees: bool) -> Vector3d<T> {
         // Based on code by Chev
         let mat = self;
@@ -1347,9 +1348,9 @@ impl<T: Scalar> CMatrix4<T> {
         self.m[5] = T::from_f64((vt.y * v.y + ca) as f64);
         self.m[10] = T::from_f64((vt.z * v.z + ca) as f64);
 
-        vt.x = vt.x * v.y;
-        vt.z = vt.z * v.x;
-        vt.y = vt.y * v.z;
+        vt.x *= v.y;
+        vt.z *= v.x;
+        vt.y *= v.z;
 
         self.m[1] = T::from_f64((vt.x - vs.z) as f64);
         self.m[2] = T::from_f64((vt.z + vs.y) as f64);
@@ -1406,9 +1407,9 @@ impl<T: Scalar> CMatrix4<T> {
         self.m[5] = T::from_f64((vt.y * up.y + ca) as f64);
         self.m[10] = T::from_f64((vt.z * up.z + ca) as f64);
 
-        vt.x = vt.x * up.y;
-        vt.z = vt.z * up.x;
-        vt.y = vt.y * up.z;
+        vt.x *= up.y;
+        vt.z *= up.x;
+        vt.y *= up.z;
 
         self.m[1] = T::from_f64((vt.x - vs.z) as f64);
         self.m[2] = T::from_f64((vt.z + vs.y) as f64);

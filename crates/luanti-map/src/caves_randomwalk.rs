@@ -167,7 +167,7 @@ impl<'a> CavesRandomWalk<'a> {
         self.heightmap = heightmap;
         self.ystride = (nmax.x - nmin.x + 1) as u16;
 
-        self.flooded = ps.range(1, 1000).unwrap_or_else(|_: PrngException| 1) as f32
+        self.flooded = ps.range(1, 1000).unwrap_or(1) as f32
             <= self.large_cave_flooded * 1000.0;
 
         // If flooded:
@@ -228,7 +228,7 @@ impl<'a> CavesRandomWalk<'a> {
         // connecting with caves of neighbor mapchunks.
         // 'insure' is needed to avoid many 'out of voxelmanip' cave nodes.
         let insure: i16 = 2;
-        let more = (MAP_BLOCKSIZE as i16 - self.max_tunnel_diameter / 2 - insure).max(1);
+        let more = (MAP_BLOCKSIZE - self.max_tunnel_diameter / 2 - insure).max(1);
         self.ar = V3s16::new(
             self.ar.x + more * 2,
             self.ar.y + more * 2,
@@ -517,8 +517,8 @@ impl<'a> CavesRandomWalk<'a> {
                     }
 
                     if self.large_cave {
-                        let full_ymin = i32::from(self.node_min.y - MAP_BLOCKSIZE as i16);
-                        let full_ymax = i32::from(self.node_max.y + MAP_BLOCKSIZE as i16);
+                        let full_ymin = i32::from(self.node_min.y - MAP_BLOCKSIZE);
+                        let full_ymax = i32::from(self.node_max.y + MAP_BLOCKSIZE);
 
                         if self.flooded && full_ymin < self.water_level && full_ymax > self.water_level
                         {
@@ -556,7 +556,7 @@ impl<'a> CavesRandomWalk<'a> {
             && p.x >= self.node_min.x
             && p.x <= self.node_max.x
         {
-            if let Some(hm) = self.heightmap.as_deref() {
+            if let Some(hm) = self.heightmap {
                 let index = (p.z - self.node_min.z) * self.ystride as i16 + (p.x - self.node_min.x);
                 if hm[index as usize] < p.y {
                     return true;
@@ -716,7 +716,7 @@ impl<'a> CavesV6<'a> {
 
         // Allow a bit more
         // (this should be more than the maximum radius of the tunnel)
-        let max_spread_amount = MAP_BLOCKSIZE as i16;
+        let max_spread_amount = MAP_BLOCKSIZE;
         let insure: i16 = 10;
         let more = (max_spread_amount - self.max_tunnel_diameter / 2 - insure).max(1);
         self.ar = V3s16::new(self.ar.x + more * 2, self.ar.y, self.ar.z + more * 2);
@@ -967,8 +967,8 @@ impl<'a> CavesV6<'a> {
                     }
 
                     if self.large_cave {
-                        let full_ymin = i32::from(self.node_min.y - MAP_BLOCKSIZE as i16);
-                        let full_ymax = i32::from(self.node_max.y + MAP_BLOCKSIZE as i16);
+                        let full_ymin = i32::from(self.node_min.y - MAP_BLOCKSIZE);
+                        let full_ymax = i32::from(self.node_max.y + MAP_BLOCKSIZE);
 
                         if full_ymin < self.water_level && full_ymax > self.water_level {
                             vm.m_data[i] = if p.y <= self.water_level as i16 {

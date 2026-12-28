@@ -393,7 +393,7 @@ pub fn get_mapgen_edges(mapgen_limit: i16, chunksize: V3s16) -> (V3s16, V3s16) {
     // Effective mapgen limit, in blocks
     // Uses same calculation as ServerMap::blockpos_over_mapgen_limit(v3s16 p)
     let mapgen_limit_b =
-        (rangelim(i32::from(mapgen_limit), 0, i32::from(MAX_MAP_GENERATION_LIMIT))
+        (rangelim(i32::from(mapgen_limit), 0, MAX_MAP_GENERATION_LIMIT)
             / i32::from(MAP_BLOCKSIZE)) as i16;
     // Effective mapgen limits, in nodes
     let mapgen_limit_min = -mapgen_limit_b * MAP_BLOCKSIZE;
@@ -872,9 +872,7 @@ impl Mapgen {
 
         // Decay light in each of the banks separately
         let mut light_day = light & 0x0F;
-        if light_day > 0 {
-            light_day -= 0x01;
-        }
+        light_day = light_day.saturating_sub(1);
 
         let mut light_night = light & 0xF0;
         if light_night > 0 {
@@ -953,7 +951,7 @@ impl MmVManip {
     }
 
     fn blockpos_over_max_limit(blockpos: V3s16) -> bool {
-        let limit = i32::from(MAX_MAP_GENERATION_LIMIT) / i32::from(MAP_BLOCKSIZE);
+        let limit = MAX_MAP_GENERATION_LIMIT / i32::from(MAP_BLOCKSIZE);
         i32::from(blockpos.x.abs()) > limit
             || i32::from(blockpos.y.abs()) > limit
             || i32::from(blockpos.z.abs()) > limit

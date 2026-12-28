@@ -54,9 +54,9 @@ pub struct PrivDef {
 }
 
 impl PrivDef {
-	/// Upstream `fill_defaults` in `builtin/game/privileges.lua`:
-	/// `give_to_admin` defaults to `give_to_singleplayer` (which defaults
-	/// to `true`).
+    /// Upstream `fill_defaults` in `builtin/game/privileges.lua`:
+    /// `give_to_admin` defaults to `give_to_singleplayer` (which defaults
+    /// to `true`).
 	pub fn new(give_to_singleplayer: Option<bool>, give_to_admin: Option<bool>) -> Self {
 		let sp = give_to_singleplayer.unwrap_or(true);
 		Self {

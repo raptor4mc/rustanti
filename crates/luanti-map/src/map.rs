@@ -453,6 +453,7 @@ impl Map {
         #[allow(unused_assignments, unused_variables)]
         let mut saved_blocks_count: u32 = 0;
         #[allow(unused_assignments)]
+        #[allow(unused_assignments)] // upstream counts but never reads this stat
         let mut block_count_all: u32 = 0;
 
         // Extract the save hook so that block borrows don't conflict with it.

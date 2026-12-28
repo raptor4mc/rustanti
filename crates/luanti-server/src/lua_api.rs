@@ -138,7 +138,36 @@ pub fn install(base: &luanti_script::cpp_api::s_base::ScriptApiBase, bridge: Rc<
             "player_exists",
             lua.create_function(move |_, name: mlua::String| {
                 let name = name.to_str()?.to_string();
-                Ok(b.borrow().online.borrow().iter().any(|n| *n == name))
+                Ok(b.borrow().online.borrow().contains(&name))
+            })?,
+        )?;
+    }
+
+    // get_player_by_name(name) — upstream l_object.cpp: the ObjectRef of the
+    // online player, nil otherwise. The ported ObjectRef surface is not
+    // general yet, so online players get the quack-like-a-player shim the
+    // builtin Lua paths actually rely on (`misc.lua`'s `core.is_player`
+    // checks `player:is_player()`; `chatcommands.lua` only tests truthiness
+    // for `use_gui`); unknown names return nil exactly like upstream.
+    {
+        let b = bridge.clone();
+        core.set(
+            "get_player_by_name",
+            lua.create_function(move |lua, name: mlua::String| -> mlua::Result<mlua::Value> {
+                let name = name.to_str()?.to_string();
+                if !b.borrow().online.borrow().contains(&name) {
+                    return Ok(mlua::Value::Nil);
+                }
+                let shim_fn: mlua::Function = lua.load(
+                    r#"
+                    local name = ...
+                    return {
+                        get_player_name = function() return name end,
+                        is_player = function() return true end,
+                    }
+                    "#,
+                ).set_name("=player_ref_shim").into_function()?;
+                shim_fn.call(name)
             })?,
         )?;
     }
@@ -237,7 +266,7 @@ pub fn install(base: &luanti_script::cpp_api::s_base::ScriptApiBase, bridge: Rc<
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_secs() as i64)
                     .unwrap_or(0);
-                let mut guard = b6.borrow_mut();
+                let guard = b6.borrow_mut();
                 let mut db = guard.auth_db.borrow_mut();
                 if let Some(mut entry) = db.get_auth(&name) {
                     entry.last_login = now;

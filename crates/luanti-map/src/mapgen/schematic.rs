@@ -60,7 +60,7 @@ use luanti_util::numeric::myrand_range_i;
     4 - Compressed range of node occurrence prob., added per-node force placement bit
 */
 
-//// Schematic constants
+/// Schematic constants
 pub const MTSCHEM_FILE_SIGNATURE: u32 = 0x4d54534d; // 'MTSM'
 pub const MTSCHEM_FILE_VER_HIGHEST_READ: u16 = 4;
 pub const MTSCHEM_FILE_VER_HIGHEST_WRITE: u16 = 4;
@@ -123,8 +123,7 @@ impl Schematic {
             if c_original as usize >= self.c_nodes.len() {
                 // errorstream << "Corrupt schematic."
                 eprintln!(
-                    "Corrupt schematic. name=\"{}\" at index {}",
-                    "unnamed", i
+                    "Corrupt schematic. name=\"unnamed\" at index {}", i
                 );
                 self.schemdata[i].param0 = 0;
             }
@@ -181,7 +180,8 @@ impl Schematic {
                 i_step_z = zstride;
             }
         }
-        let i_start = i_start;
+        // upstream: `const s16 i_start = i_start;` rebinds the mutable temp
+        // to immutable; later code never mutates it, so no rebind is needed.
 
         let mut y_map = p.y;
         for _y in 0..sy {

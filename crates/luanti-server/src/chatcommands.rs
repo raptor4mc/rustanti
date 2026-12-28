@@ -19,32 +19,30 @@ use mlua::Lua;
 
 use luanti_script::ScriptResult;
 
-/// Run the `core.registered_on_chatmessages` hooks (upstream
+/// Run the `core.registered_on_chat_messages` hooks (upstream
 /// `ScriptApiServer::on_chat_message` / `callback` order): each handler
 /// that returns a truthy value consumes the message and stops the chain.
 /// Returns `true` when a handler consumed the message.
 pub fn on_chat_message_hook(lua: &Lua, name: &str, message: &str) -> ScriptResult<bool> {
-    let chunk = format!(
-        "local name, message = ...\n\
-         local msgs = core.registered_on_chatmessages or {{}}\n\
+    let chunk = "local name, message = ...\n\
+         local msgs = core.registered_on_chat_messages or {}\n\
          for _, f in ipairs(msgs) do\n\
              if f(name, message) then\n\
                  return true\n\
              end\n\
          end\n\
-         return false\n"
-    );
+         return false\n".to_string();
     let func = lua
         .load(chunk)
         .set_name("=on_chat_message")
         .into_function()
-        .map_err(|e| luanti_script::common::c_internal::lua_error_to_string(e))
+        .map_err(luanti_script::common::c_internal::lua_error_to_string)
         .map_err(luanti_script::ScriptError::new)?;
     lua.globals().set("__luanti_rs_chat_name", name)?;
     lua.globals().set("__luanti_rs_chat_msg", message)?;
     let consumed: bool = func
         .call((name, message))
-        .map_err(|e| luanti_script::common::c_internal::lua_error_to_string(e))
+        .map_err(luanti_script::common::c_internal::lua_error_to_string)
         .map_err(luanti_script::ScriptError::new)?;
     Ok(consumed)
 }
@@ -85,7 +83,7 @@ pub fn list_chat_commands(lua: &Lua) -> ScriptResult<Vec<ChatCommandDef>> {
         .load(chunk)
         .set_name("=list_chatcommands")
         .eval::<mlua::Value>()
-        .map_err(|e| luanti_script::common::c_internal::lua_error_to_string(e))
+        .map_err(luanti_script::common::c_internal::lua_error_to_string)
         .map_err(luanti_script::ScriptError::new)?;
     let mut out = Vec::new();
     if let mlua::Value::Table(table) = value {
@@ -133,6 +131,23 @@ mod tests {
     fn boot_with_recorder() -> (ScriptApiBase, Recorder) {
         let base = ScriptApiBase::new(BUILTIN_DIR, "/tmp/world").unwrap();
         boot_builtin(&base, BUILTIN_DIR, BuiltinMode::Game).unwrap();
+        // Install the engine-side server API (get_player_privs,
+        // get_player_by_name, core_auth, ...) exactly like the assembled
+        // Server does; the chat senders are re-overridden below so the
+        // recorder observes the builtin handlers.
+        let bridge = Rc::new(RefCell::new(
+            crate::lua_api::LuaServerBridge {
+                auth_db: Rc::new(RefCell::new(luanti_map::auth_db::AuthDatabaseFiles::new(
+                    std::path::Path::new("/tmp/world"),
+                ))),
+                admin: None,
+                default_privs: "interact, shout".to_string(),
+                online: RefCell::new(Vec::new()),
+                add_items: RefCell::new(Vec::new()),
+                chat_outbox: RefCell::new(Vec::new()),
+            },
+        ));
+        crate::lua_api::install(&base, bridge).unwrap();
         let all = Rc::new(RefCell::new(Vec::new()));
         let player = Rc::new(RefCell::new(Vec::new()));
         let core: mlua::Table = base.lua().globals().get("core").unwrap();
@@ -179,10 +194,18 @@ mod tests {
             );
         }
         // Registration surface fields (upstream chatcommands def shape).
+        // `params` is registered via `S("<action>")`, which is the
+        // translation-escape form the builtin S() returns server-side
+        // (upstream unwraps it at render time with core.get_translated_string
+        // / the client's escape parser).
         let me = cmds.iter().find(|c| c.name == "me").unwrap();
-        assert_eq!(me.params, "<action>");
+        assert_eq!(me.params, "\u{1b}(T@__builtin)<action>\u{1b}E");
+        assert_eq!(
+            me.description,
+            "\u{1b}(T@__builtin)Show chat action (e.g., '/me orders a pizza' displays '<player name> orders a pizza')\u{1b}E"
+        );
         assert_eq!(me.privs, vec!["shout".to_string()]);
-        assert_eq!(me.mod_origin, "__builtin");
+        assert_eq!(me.mod_origin, "*builtin*");
         let shutdown = cmds.iter().find(|c| c.name == "shutdown").unwrap();
         assert_eq!(shutdown.privs, vec!["server".to_string()]);
     }
@@ -215,9 +238,8 @@ mod tests {
     fn test_help_lists_commands_in_builtin_format() {
         let (base, rec) = boot_with_recorder();
         // help is listed per privilege; fake the priv check so the full
-        // list renders, then check the chatcommand_help_line format:
-        // "<cmd> <params>: <description>" (colorized, here plain because
-        // colorize needs the escape parser — the format keeps the parts).
+        // list renders. Upstream `do_help_cmd` with no args and no player
+        // (`use_gui` false) sends `S("Available commands: @1", <names>)`.
         base.lua()
             .load("core.check_player_privs = function() return true, {} end")
             .exec()
@@ -227,9 +249,32 @@ mod tests {
         let sent = rec.player.borrow().clone();
         assert_eq!(sent.len(), 1, "help output goes to the sender");
         let line = &sent[0].1;
+        // S() keeps the translation escapes; the name list is sorted pairs()
+        // order of the registry, so only check membership per command.
+        assert!(line.contains("Available commands"), "help output mismatch: {line:?}");
+        for cmd in ["help", "me", "privs", "grantme", "status", "shutdown"] {
+            assert!(line.contains(cmd), "help must list /{cmd}: {line:?}");
+        }
+        // `/help <cmd>` renders `chatcommand_help_line`:
+        // colorize("/me") .. " " .. params .. ": " .. description, with the
+        // S()-escaped parts kept verbatim (upstream unwraps them client-side).
+        let consumed = on_chat_message_hook(base.lua(), "bob", "/help me").unwrap();
+        assert!(consumed);
+        let sent = rec.player.borrow().clone();
+        let line = &sent[1].1;
+        // Upstream core.colorize closes with a reset escape before the
+        // (escaped) params; check the parts rather than one contiguous run.
         assert!(
-            line.contains("/me <action>: Show chat action"),
-            "help line format mismatch: {line:?}"
+            line.contains("\u{1b}(c@#00ffff)/me"),
+            "help line command marker mismatch: {line:?}"
+        );
+        assert!(
+            line.contains("\u{1b}(T@__builtin)<action>\u{1b}E"),
+            "help line params mismatch: {line:?}"
+        );
+        assert!(
+            line.contains("Show chat action"),
+            "help line description mismatch: {line:?}"
         );
     }
 

@@ -1,3 +1,4 @@
+#![allow(clippy::field_reassign_with_default, dead_code)]
 //! Ore placement determinism over fixed seeds (per type), `place_ore`
 //! Y-clamp behavior, and decoration density math.
 //! (Counterparts of upstream unittest coverage for mg_ore/mg_decoration

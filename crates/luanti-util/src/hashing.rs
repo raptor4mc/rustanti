@@ -48,7 +48,7 @@ pub mod sha1 {
         }
 
         pub fn finalize_bytes(&mut self) -> Vec<u8> {
-            let mut s = self.clone_final();
+            let s = self.clone_final();
             let mut out = Vec::with_capacity(20);
             for w in s.h {
                 out.extend_from_slice(&w.to_be_bytes());

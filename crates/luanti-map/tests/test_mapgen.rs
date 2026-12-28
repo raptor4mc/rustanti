@@ -1,3 +1,4 @@
+#![allow(clippy::field_reassign_with_default)]
 //! Tests for the ported mapgen modules (mapgen_v5, mapgen_valleys,
 //! mapgen_fractal, mapgen_singlenode) + CavesRandomWalk wiring.
 //!
@@ -160,8 +161,6 @@ fn test_fractal_formula_and_julia_flag_math() {
 }
 
 fn fractal_pattern(fractal: u16) -> Vec<bool> {
-    let ndef_is_unused = ();
-    let _ = ndef_is_unused;
     let mut params = MapgenFractalParams::default();
     params.fractal = fractal;
     params.iterations = 11;
@@ -446,6 +445,7 @@ fn test_singlenode_fill_and_spawn() {
     );
 }
 
+#[allow(non_snake_case)]
 fn MG_LIGHT_ON() -> u32 {
     luanti_map::mapgen::MG_LIGHT
 }

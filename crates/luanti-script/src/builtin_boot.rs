@@ -38,6 +38,12 @@ impl BuiltinMode {
 pub fn boot_builtin(base: &ScriptApiBase, builtin_dir: impl AsRef<Path>, mode: BuiltinMode) -> ScriptResult<()> {
 	let lua = base.lua();
 	let init_path = builtin_dir.as_ref().join("init.lua");
+	// Upstream `loadMod(init.lua, BUILTIN_MOD_NAME)` (`s_base.cpp`
+	// `ModNameStorer`): the builtin boot runs with the current mod name
+	// scoped to the builtin module, so registrations during boot record
+	// `mod_origin` correctly; the scope closes when the boot returns.
+	base.set_current_mod_name(crate::BUILTIN_MOD_NAME);
+	let result = (|| -> ScriptResult<()> {
 	let source = std::fs::read_to_string(&init_path).map_err(|e| {
 		ScriptError::new(format!("Failed to load builtin init.lua at {}: {}", init_path.display(), e))
 	})?;
@@ -80,6 +86,9 @@ pub fn boot_builtin(base: &ScriptApiBase, builtin_dir: impl AsRef<Path>, mode: B
 		}
 	}
 	Ok(())
+	})();
+	base.clear_current_mod_name();
+	result
 }
 
 #[cfg(test)]

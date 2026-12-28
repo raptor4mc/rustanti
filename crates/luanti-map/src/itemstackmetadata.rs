@@ -79,12 +79,12 @@ impl ItemStackMetadata {
 		self.stringvars.get(name).cloned().unwrap_or_default()
 	}
 
-	/// `getStrings()`: full copy of the string map (including the "" key).
+    /// `getStrings()`: full copy of the string map (including the "" key).
 	pub fn get_strings(&self) -> BTreeMap<String, String> {
 		self.stringvars.clone()
 	}
 
-	/// SimpleMetadata::setString
+    /// SimpleMetadata::setString
 	pub fn set_string(&mut self, name: &str, var: &str) -> bool {
 		let mut clean_name = name.to_string();
 		let mut clean_var = var.to_string();
@@ -126,7 +126,7 @@ impl ItemStackMetadata {
 
 	// --- ItemStackMetadata extensions ---
 
-	/// ItemStackMetadata::serialize
+    /// ItemStackMetadata::serialize
 	pub fn serialize(&self, os: &mut Writer) {
 		let mut os2 = String::new();
 		os2.push_str(DESERIALIZE_START_STR);
@@ -142,7 +142,7 @@ impl ItemStackMetadata {
 		os.raw(encoded.as_bytes());
 	}
 
-	/// ItemStackMetadata::deSerialize
+    /// ItemStackMetadata::deSerialize
 	pub fn de_serialize(&mut self, is: &mut crate::wire::TextCursor<'_>) -> Result<()> {
 		let input = is.json_string_if_needed()?;
 
@@ -153,13 +153,13 @@ impl ItemStackMetadata {
 			if bytes[0] == DESERIALIZE_START {
 				// Strfnd fnd(in); fnd.to(1); pairs separated by \x02 / \x03
 				// Each pair is terminated by \x03; drop the trailing one.
-				let rest = if bytes[bytes.len() - 1] == DESERIALIZE_PAIR_DELIM as u8 {
+				let rest = if bytes[bytes.len() - 1] == DESERIALIZE_PAIR_DELIM {
 					&bytes[1..bytes.len() - 1]
 				} else {
 					&bytes[1..]
 				};
-				for pair in rest.split(|b| *b == DESERIALIZE_PAIR_DELIM as u8) {
-					let mut it = pair.splitn(2, |b| *b == DESERIALIZE_KV_DELIM as u8);
+				for pair in rest.split(|b| *b == DESERIALIZE_PAIR_DELIM) {
+					let mut it = pair.splitn(2, |b| *b == DESERIALIZE_KV_DELIM);
 					let name = it.next().unwrap_or(&[]);
 					let var = it.next().unwrap_or(&[]);
 					self.stringvars.insert(

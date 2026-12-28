@@ -1,3 +1,4 @@
+#![allow(clippy::type_complexity)]
 //! Tests for blockmodifier.rs (ABMs / LBMs), emerge.rs (queue lifecycle) and
 //! the ServerEnvironment wiring (ABM step, node timers).
 

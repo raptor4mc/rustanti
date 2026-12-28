@@ -29,30 +29,30 @@ use crate::sim_clock::SimClock;
 /// the Lua registry). Implementations record shutdown requests and answer
 /// the status string inputs.
 pub trait ServerEnvironment {
-	/// Broadcast a chat message to every connected player (upstream
-	/// `SendChatMessage(PEER_ID_INEXISTENT, ...)`).
+    /// Broadcast a chat message to every connected player (upstream
+    /// `SendChatMessage(PEER_ID_INEXISTENT, ...)`).
 	fn send_chat_message(&mut self, _message: &str) {}
-	/// Upstream `g_version_string`.
+    /// Upstream `g_version_string`.
 	fn version_string(&self) -> String {
 		"unknown".to_string()
 	}
-	/// Upstream `m_gamespec` (`title` if set, else `id`).
+    /// Upstream `m_gamespec` (`title` if set, else `id`).
 	fn game_title_or_id(&self) -> String {
 		"unknown".to_string()
 	}
-	/// Upstream `env->getMaxLagEstimate()` (no environment in tests: 0).
+    /// Upstream `env->getMaxLagEstimate()` (no environment in tests: 0).
 	fn max_lag_estimate(&self) -> f32 {
 		0.0
 	}
-	/// Connected client names (upstream `m_clients.getPlayerNames()`).
+    /// Connected client names (upstream `m_clients.getPlayerNames()`).
 	fn client_names(&self) -> Vec<String> {
 		Vec::new()
 	}
-	/// Upstream `ServerMap::isSavingEnabled()`.
+    /// Upstream `ServerMap::isSavingEnabled()`.
 	fn map_saving_enabled(&self) -> bool {
 		true
 	}
-	/// Upstream `g_settings->get("motd")`.
+    /// Upstream `g_settings->get("motd")`.
 	fn motd(&self) -> String {
 		String::new()
 	}
@@ -72,13 +72,13 @@ impl ServerApi {
 		}
 	}
 
-	/// Upstream `Server::getUptime()` (seconds since server start).
+    /// Upstream `Server::getUptime()` (seconds since server start).
 	pub fn uptime(&self, clock: &Rc<RefCell<SimClock>>) -> f64 {
 		let now = clock.borrow().now_micros();
 		(now.saturating_sub(self.started_micros)) as f64 / 1_000_000.0
 	}
 
-	/// Upstream `Server::requestShutdown`.
+    /// Upstream `Server::requestShutdown`.
 	pub fn request_shutdown(
 		&mut self,
 		env: &mut dyn ServerEnvironment,

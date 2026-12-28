@@ -98,7 +98,7 @@ pub const CRAFT_HASH_TYPE_MAX: usize = CraftHashType::Unhashed as usize;
 #[derive(Debug, Clone, Default)]
 pub struct CraftInput {
 	pub method: CraftMethod,
-	/// used only for shaped recipes
+    /// used only for shaped recipes
 	pub width: u32,
 	pub items: Vec<ItemStack>,
 }
@@ -676,7 +676,7 @@ impl CraftDefinitionShaped {
 		if inp_width == 0 {
 			return false;
 		}
-		while inp_names.len() % inp_width as usize != 0 {
+		while !inp_names.len().is_multiple_of(inp_width as usize) {
 			inp_names.push(String::new());
 		}
 
@@ -699,7 +699,7 @@ impl CraftDefinitionShaped {
 			return false;
 		}
 		let mut rec_names = rec_names;
-		while rec_names.len() % rec_width as usize != 0 {
+		while !rec_names.len().is_multiple_of(rec_width as usize) {
 			rec_names.push(String::new());
 		}
 
@@ -982,9 +982,9 @@ fn hopcroft_karp_can_match_all(bip_graph: &[Vec<u16>]) -> bool {
 	const INF: u16 = u16::MAX; // bigger than any path length
 
 	// for each u (or nil) the matched v (or nil)
-	let mut pair_u: Vec<u16> = vec![nil as u16; graph_size + 1];
+	let mut pair_u: Vec<u16> = vec![nil; graph_size + 1];
 	// for each v (or nil) the matched u (or nil)
-	let mut pair_v: Vec<u16> = vec![nil as u16; graph_size + 1];
+	let mut pair_v: Vec<u16> = vec![nil; graph_size + 1];
 	// for each u (or nil) the bfs distance
 	let mut dist: Vec<u16> = vec![INF; graph_size + 1];
 	let mut num_matched: u16 = 0;
@@ -1074,8 +1074,8 @@ fn hopcroft_karp_can_match_all(bip_graph: &[Vec<u16>]) -> bool {
 	while do_bfs(bip_graph, graph_size as u16, nil, &pair_u, &pair_v, &mut dist, &mut queue) {
 		// try to match unmatched u nodes
 		for u in 0..graph_size {
-			if pair_u[u] == nil {
-				if do_dfs_raw(
+			if pair_u[u] == nil
+				&& do_dfs_raw(
 					u as u16,
 					bip_graph,
 					nil,
@@ -1085,7 +1085,6 @@ fn hopcroft_karp_can_match_all(bip_graph: &[Vec<u16>]) -> bool {
 				) {
 					num_matched += 1;
 				}
-			}
 		}
 	}
 
@@ -1465,7 +1464,7 @@ type CraftDefinitionVec = Vec<CraftDefinition>;
 #[derive(Debug, Default)]
 pub struct CraftDefManager {
 	hashed: bool,
-	/// indexed by CraftHashType as usize, then hash -> defs
+    /// indexed by CraftHashType as usize, then hash -> defs
 	craft_defs: [HashMap<u64, CraftDefinitionVec>; CRAFT_HASH_TYPE_MAX + 1],
 	output_craft_definitions: HashMap<String, CraftDefinitionVec>,
 }
@@ -1479,16 +1478,16 @@ impl CraftDefManager {
 		}
 	}
 
-	/**
-	 * The main crafting function.
-	 *
-	 * @param input The input grid.
-	 * @param output CraftOutput where the result is placed.
-	 * @param output_replacements A vector of ItemStacks where replacements
-	 * are placed if they cannot be placed in the input.
-	 * @param decrement_input If true, consume or replace input items.
-	 * @return true if a result was found, otherwise false.
-	 */
+    /**
+     * The main crafting function.
+     *
+     * @param input The input grid.
+     * @param output CraftOutput where the result is placed.
+     * @param output_replacements A vector of ItemStacks where replacements
+     * are placed if they cannot be placed in the input.
+     * @param decrement_input If true, consume or replace input items.
+     * @return true if a result was found, otherwise false.
+     */
 	pub fn get_craft_result(
 		&self,
 		input: &mut CraftInput,
@@ -1529,7 +1528,7 @@ impl CraftDefManager {
 						continue;
 					}
 
-					*output = out;
+                    *output = out;
 					priority_best = priority;
 					def_best = Some(def);
 				}
@@ -1539,8 +1538,7 @@ impl CraftDefManager {
 			return false;
 		}
 		if decrement_input {
-			def_best
-				.map(|d| d.decrement_input(input, output_replacements, idef));
+			if let Some(d) = def_best { d.decrement_input(input, output_replacements, idef) }
 		}
 		true
 	}

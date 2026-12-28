@@ -34,17 +34,17 @@ const DETACHED_PLAYER_SEP: char = '\x01';
 /// script-side inventory access resolves locations through these so tests
 /// can install their own backing store.
 pub trait InventoryMgrs {
-	/// `getInventory(location)` — mutable access while the caller operates.
+    /// `getInventory(location)` — mutable access while the caller operates.
 	fn inventory_mut(&mut self, loc: &InventoryLocation) -> Option<&mut Inventory>;
-	/// `setInventoryModified(location)` (no-op when it does not exist).
+    /// `setInventoryModified(location)` (no-op when it does not exist).
 	fn set_inventory_modified(&mut self, loc: &InventoryLocation);
-	/// `createDetachedInventory(name, idef, player)` — true if created.
+    /// `createDetachedInventory(name, idef, player)` — true if created.
 	fn create_detached_inventory(&mut self, name: &str, player: &str) -> bool;
-	/// `removeDetachedInventory(name)` — true if anything was removed.
+    /// `removeDetachedInventory(name)` — true if anything was removed.
 	fn remove_detached_inventory(&mut self, name: &str) -> bool;
-	/// Downcast support for tests.
+    /// Downcast support for tests.
 	fn as_any(&self) -> &dyn std::any::Any;
-	/// Mutable downcast support.
+    /// Mutable downcast support.
 	fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
 }
 
@@ -405,7 +405,7 @@ impl UserData for InvRef {
 				)
 				.map_err(mlua::Error::external)?;
 			}
-			*inv_ref = temp_inv;
+            *inv_ref = temp_inv;
 			inv_ref.set_modified(true);
 			Ok(())
 		});

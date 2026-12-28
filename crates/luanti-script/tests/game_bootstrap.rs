@@ -1,3 +1,4 @@
+#![allow(clippy::field_reassign_with_default, dead_code, unused_imports)]
 // Luanti
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 luanti-rs contributors
@@ -84,11 +85,11 @@ fn write(path: &Path, content: &str) {
 
 struct FixtureWorld {
 	world: PathBuf,
-	/// games/mygame/mods
+    /// games/mygame/mods
 	game_mods: PathBuf,
-	/// mods/ (addons, referenced from world.mt)
+    /// mods/ (addons, referenced from world.mt)
 	addon_mods: PathBuf,
-	/// worldmods/
+    /// worldmods/
 	world_mods: PathBuf,
 }
 
@@ -380,7 +381,7 @@ fn test_game_bootstrap_mod_storage_round_trip() {
 
 	let mut building = ModStorage::new("building", db2.clone());
 	assert_eq!(building.get_string_raw("last_build").as_deref(), Some("brick"));
-	let mut decor = ModStorage::new("decor", db2.clone());
+	let decor = ModStorage::new("decor", db2.clone());
 	assert_eq!(decor.get_string_raw("flower").as_deref(), Some("poppy"));
 
 	// boot_count was persisted by corelib's storage:set_int
@@ -456,7 +457,7 @@ fn test_game_bootstrap_load_mod_script_modname_attribution() {
 	let mod_path = fx.addon_mods.join("corelib").join("init.lua");
 	load_mod_script(&base, &mod_path.to_string_lossy(), "corelib").unwrap();
 	assert_eq!(base.lua().globals().get::<i64>("corelib_loaded").unwrap(), 1);
-	assert_eq!(
+	assert!(
 		base.lua()
 			.globals()
 			.get::<mlua::Table>("core")
@@ -465,8 +466,7 @@ fn test_game_bootstrap_load_mod_script_modname_attribution() {
 			.unwrap()
 			.call::<Option<String>>("corelib")
 			.unwrap()
-			.is_some(),
-		true
+			.is_some()
 	);
 }
 

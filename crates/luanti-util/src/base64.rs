@@ -85,6 +85,7 @@ pub fn base64_encode(s: &[u8]) -> String {
     }
 
     if i > 0 {
+        #[allow(clippy::needless_range_loop)] // byte-exact port of upstream base64.cpp
         for j in i..3 {
             char_array_3[j] = 0;
         }
@@ -130,6 +131,7 @@ pub fn base64_decode(encoded_string: &str) -> Vec<u8> {
     }
 
     if i > 0 {
+        #[allow(clippy::needless_range_loop)] // byte-exact port of upstream base64.cpp
         for j in i..4 {
             char_array_4[j] = 0;
         }
@@ -142,6 +144,7 @@ pub fn base64_decode(encoded_string: &str) -> Vec<u8> {
         char_array_3[1] = ((char_array_4[1] & 0xf) << 4) + ((char_array_4[2] & 0x3c) >> 2);
         char_array_3[2] = ((char_array_4[2] & 0x3) << 6) + char_array_4[3];
 
+        #[allow(clippy::needless_range_loop)] // byte-exact port of upstream base64.cpp
         for j in 0..i.saturating_sub(1) {
             ret.push(char_array_3[j]);
         }

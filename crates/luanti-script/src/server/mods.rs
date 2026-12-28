@@ -12,8 +12,9 @@
 //!   dependency resolution topological sort with upstream's exact
 //!   `ModError` messages).
 //! * `src/server/mods.{h,cpp}` — `ServerModManager` (game mods + worldmods
-//!   + world.mt addons, then executing `init.lua` per mod through the
-//!   booted Lua state, `on_mods_loaded` callback afterwards).
+//!   + world.mt addons, then executing `init.lua` per mod through the booted
+//!     Lua state, `on_mods_loaded` callback afterwards). These bullets keep
+//!     upstream's message text verbatim.
 //! * `src/script/lua_api/l_storage.cpp` — the C-side
 //!   `core.get_mod_storage(modname)` that `builtin/common/mod_storage.lua`
 //!   wraps into the no-argument per-mod form.
@@ -42,11 +43,11 @@ pub const MODNAME_ALLOWED_CHARS: &str = "abcdefghijklmnopqrstuvwxyz0123456789_";
 /// Port of `ModSpec`.
 #[derive(Debug, Clone, Default)]
 pub struct ModSpec {
-	/// `is_name_explicit`: 'Specified in a .conf file?'
+    /// `is_name_explicit`: 'Specified in a .conf file?'
 	pub is_name_explicit: bool,
 	pub name: String,
 	pub author: String,
-	/// Absolute path on disk (`path`).
+    /// Absolute path on disk (`path`).
 	pub path: String,
 	pub desc: String,
 	pub release: i32,
@@ -56,15 +57,15 @@ pub struct ModSpec {
 	pub optdepends: BTreeSet<String>,
 	pub unsatisfied_depends: BTreeSet<String>,
 
-	/// Modpack depth, 0 = no parent modpack.
+    /// Modpack depth, 0 = no parent modpack.
 	pub modpack_depth: i32,
 	pub is_modpack: bool,
 
-	/// Canonical virtual path identifier, e.g. `worldmods/mymod` or
-	/// `games/mygame/mods/mymod` (`virtual_path`).
+    /// Canonical virtual path identifier, e.g. `worldmods/mymod` or
+    /// `games/mygame/mods/mymod` (`virtual_path`).
 	pub virtual_path: String,
 
-	/// Deprecation messages, logged (or raised) by [`ModSpec::check_and_log`].
+    /// Deprecation messages, logged (or raised) by [`ModSpec::check_and_log`].
 	pub deprecation_msgs: Vec<String>,
 
 	// if modpack:
@@ -82,9 +83,9 @@ impl ModSpec {
 		}
 	}
 
-	/// `ModSpec::checkAndLog()`. Returns `Err` on naming-convention
-	/// violations; deprecation messages follow the
-	/// `deprecated_lua_api_handling` setting (`ignore`/`log`/`error`).
+    /// `ModSpec::checkAndLog()`. Returns `Err` on naming-convention
+    /// violations; deprecation messages follow the
+    /// `deprecated_lua_api_handling` setting (`ignore`/`log`/`error`).
 	pub fn check_and_log(&self, settings: &UtilSettings) -> Result<(), ModError> {
 		if !string_allowed(&self.name, MODNAME_ALLOWED_CHARS) {
 			return Err(ModError(format!(
@@ -347,11 +348,11 @@ fn flatten_recursive(result: &mut Vec<ModSpec>, mods: &[ModSpec], discard_modpac
 #[derive(Debug, Clone, Default)]
 pub struct GameSpec {
 	pub id: String,
-	/// `gamemods_path`
+    /// `gamemods_path`
 	pub gamemods_path: String,
-	/// `addon_mods_paths`: virtual path -> filesystem path (insertion
-	/// ordered like upstream's `std::unordered_map` iteration is not
-	/// observable in load results; we keep an ordered map for determinism).
+    /// `addon_mods_paths`: virtual path -> filesystem path (insertion
+    /// ordered like upstream's `std::unordered_map` iteration is not
+    /// observable in load results; we keep an ordered map for determinism).
 	pub addon_mods_paths: Vec<(String, String)>,
 	pub first_mod: String,
 	pub last_mod: String,
@@ -360,20 +361,20 @@ pub struct GameSpec {
 /// Port of `ModConfiguration`.
 #[derive(Debug, Default)]
 pub struct ModConfiguration {
-	/// `m_unsatisfied_mods`
+    /// `m_unsatisfied_mods`
 	pub unsatisfied_mods: Vec<ModSpec>,
-	/// `m_sorted_mods`
+    /// `m_sorted_mods`
 	pub sorted_mods: Vec<ModSpec>,
-	/// `m_name_conflicts`
+    /// `m_name_conflicts`
 	pub name_conflicts: BTreeSet<String>,
-	/// `m_first_mod`
+    /// `m_first_mod`
 	pub first_mod: String,
-	/// `m_last_mod`
+    /// `m_last_mod`
 	pub last_mod: String,
 }
 
 impl ModConfiguration {
-	/// `ModConfiguration::getUnsatisfiedModsError()`
+    /// `ModConfiguration::getUnsatisfiedModsError()`
 	pub fn get_unsatisfied_mods_error(&self) -> String {
 		let mut error = String::from("Some mods have unsatisfied dependencies:\n");
 		for m in &self.unsatisfied_mods {
@@ -391,13 +392,13 @@ impl ModConfiguration {
 		error
 	}
 
-	/// `ModConfiguration::addModsInPath()`
+    /// `ModConfiguration::addModsInPath()`
 	pub fn add_mods_in_path(&mut self, path: impl AsRef<Path>, virtual_path: &str) {
 		let mods = get_mods_in_path(path, virtual_path, 0);
 		self.add_mods(&flatten_mods(&mods, true));
 	}
 
-	/// `ModConfiguration::addMods()`
+    /// `ModConfiguration::addMods()`
 	pub fn add_mods(&mut self, new_mods: &[ModSpec]) {
 		// Maintain a map of all existing unsatisfied mods.
 		// Keys are mod names and values are indices into unsatisfied_mods.
@@ -455,7 +456,7 @@ impl ModConfiguration {
 		}
 	}
 
-	/// `ModConfiguration::addGameMods()`
+    /// `ModConfiguration::addGameMods()`
 	pub fn add_game_mods(&mut self, gamespec: &GameSpec) {
 		let game_virtual_path = format!("games/{}/mods", gamespec.id);
 		self.add_mods_in_path(&gamespec.gamemods_path, &game_virtual_path);
@@ -464,7 +465,7 @@ impl ModConfiguration {
 		self.last_mod = gamespec.last_mod.clone();
 	}
 
-	/// `ModConfiguration::addModsFromConfig()`
+    /// `ModConfiguration::addModsFromConfig()`
 	pub fn add_mods_from_config(&mut self, settings_path: impl AsRef<Path>, mod_paths: &[(String, String)]) {
 		let settings_path = settings_path.as_ref();
 		let mut conf = UtilSettings::new("");
@@ -552,7 +553,7 @@ impl ModConfiguration {
 		}
 	}
 
-	/// `ModConfiguration::checkConflictsAndDeps()`
+    /// `ModConfiguration::checkConflictsAndDeps()`
 	pub fn check_conflicts_and_deps(&mut self) -> Result<(), ModError> {
 		// report on name conflicts
 		if !self.name_conflicts.is_empty() {
@@ -575,10 +576,10 @@ impl ModConfiguration {
 		self.resolve_dependencies()
 	}
 
-	/// `ModConfiguration::resolveDependencies()` — the exact upstream
-	/// topological sort (satisfied stack + unsatisfied list, first/last
-	/// mod handling). The upstream `random_mod_load_order` shuffle is a
-	/// debugging setting and deliberately not supported (determinism).
+    /// `ModConfiguration::resolveDependencies()` — the exact upstream
+    /// topological sort (satisfied stack + unsatisfied list, first/last
+    /// mod handling). The upstream `random_mod_load_order` shuffle is a
+    /// debugging setting and deliberately not supported (determinism).
 	fn resolve_dependencies(&mut self) -> Result<(), ModError> {
 		// Compile a list of the mod names we're working with
 		let mut modnames: BTreeSet<String> = BTreeSet::new();
@@ -689,12 +690,12 @@ impl ModConfiguration {
 
 /// Port of `ServerModManager`.
 pub struct ServerModManager {
-	/// `configuration`
+    /// `configuration`
 	pub configuration: ModConfiguration,
 }
 
 impl ServerModManager {
-	/// `ServerModManager(worldpath, gamespec)`
+    /// `ServerModManager(worldpath, gamespec)`
 	pub fn new(worldpath: impl AsRef<Path>, gamespec: &GameSpec) -> Result<Self, ModError> {
 		let worldpath = worldpath.as_ref();
 		let mut configuration = ModConfiguration::default();
@@ -711,28 +712,28 @@ impl ServerModManager {
 		Ok(Self { configuration })
 	}
 
-	/// `configuration.getMods()` — the load order.
+    /// `configuration.getMods()` — the load order.
 	pub fn get_mods(&self) -> &[ModSpec] {
 		&self.configuration.sorted_mods
 	}
 
-	/// `ServerModManager::getModSpec()`
+    /// `ServerModManager::getModSpec()`
 	pub fn get_mod_spec(&self, modname: &str) -> Option<&ModSpec> {
 		self.configuration.sorted_mods.iter().find(|m| m.name == modname)
 	}
 
-	/// `ServerModManager::getModNames()`
+    /// `ServerModManager::getModNames()`
 	pub fn get_mod_names(&self) -> Vec<&str> {
 		self.configuration.sorted_mods.iter().map(|m| m.name.as_str()).collect()
 	}
 
-	/// Port of `ServerModManager::loadMods(ServerScripting&)`: run
-	/// `init.lua` of every mod, in load order, through the booted Lua
-	/// state, then fire the `on_mods_loaded` callbacks.
-	///
-	/// Before this, [`install_mod_storage_api`] must have been called (and
-	/// builtin boot completed) so `core.get_mod_storage` is wrapped by
-	/// `builtin/common/mod_storage.lua`.
+    /// Port of `ServerModManager::loadMods(ServerScripting&)`: run
+    /// `init.lua` of every mod, in load order, through the booted Lua
+    /// state, then fire the `on_mods_loaded` callbacks.
+    ///
+    /// Before this, [`install_mod_storage_api`] must have been called (and
+    /// builtin boot completed) so `core.get_mod_storage` is wrapped by
+    /// `builtin/common/mod_storage.lua`.
 	pub fn load_mods(
 		&self,
 		base: &ScriptApiBase,
@@ -990,13 +991,13 @@ fn storage_ref_create(lua: &Lua, mod_name: &str, database: ModStorageDatabaseHan
 #[derive(Debug, Clone)]
 pub struct StubProbe {
 	pub name: String,
-	/// `true` when `core.<name>` already existed at install time
-	/// (stub recorder or builtin wrapper), `false` when the loader had to
-	/// synthesize it.
+    /// `true` when `core.<name>` already existed at install time
+    /// (stub recorder or builtin wrapper), `false` when the loader had to
+    /// synthesize it.
 	pub present: bool,
 	pub calls: u64,
-	/// Call-through attempts that errored inside the existing function
-	/// (engine backend missing behind a builtin wrapper).
+    /// Call-through attempts that errored inside the existing function
+    /// (engine backend missing behind a builtin wrapper).
 	pub errors: u64,
 }
 

@@ -574,15 +574,11 @@ impl Decoration for DecoSchematic {
 /// OMISSION: `treegen::make_ltree` is not part of this slice, so `generate`
 /// is a stub that places nothing (returns 0) instead of generating a tree.
 #[derive(Debug, Clone)]
+#[derive(Default)]
 pub struct DecoLSystem {
     pub b: DecorationBase,
 }
 
-impl Default for DecoLSystem {
-    fn default() -> Self {
-        DecoLSystem { b: DecorationBase::default() }
-    }
-}
 
 impl Decoration for DecoLSystem {
     fn base(&self) -> &DecorationBase {

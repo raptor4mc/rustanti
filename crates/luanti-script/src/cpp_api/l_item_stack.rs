@@ -140,7 +140,7 @@ pub struct LuaItemStack {
 }
 
 impl LuaItemStack {
-	/// `LuaItemStack::create` (C side only).
+    /// `LuaItemStack::create` (C side only).
 	pub fn create(
 		lua: &Lua,
 		stack: ItemStack,
@@ -269,7 +269,7 @@ impl UserData for LuaItemStack {
 				)));
 			};
 			let newitem = read_item(lua, &value, idef).map_err(mlua::Error::external)?;
-			*this.stack.borrow_mut() = newitem;
+            *this.stack.borrow_mut() = newitem;
 			Ok(true)
 		});
 

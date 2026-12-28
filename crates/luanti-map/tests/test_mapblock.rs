@@ -1,3 +1,4 @@
+#![allow(unused_imports)]
 //! Port of upstream unittest/test_mapblock.cpp (1:1).
 //!
 //! SPDX-License-Identifier: LGPL-2.1-or-later

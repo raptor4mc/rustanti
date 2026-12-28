@@ -505,6 +505,7 @@ impl SColorHSL {
         }
     }
 
+    #[allow(clippy::needless_late_init, clippy::wrong_self_convention)] // upstream HSL->RGB port keeps the late-bound temporaries
     pub fn to_rgb(&self, color: &mut SColorf) {
         let l = self.luminance / 100.0;
         if self.saturation.abs() <= crate::irr_math::ROUNDING_ERROR_F32 {
@@ -531,6 +532,7 @@ impl SColorHSL {
     }
 
     // algorithm from Foley/Van-Dam
+    #[allow(clippy::wrong_self_convention)] // internal HSL helper kept like upstream naming
     fn to_rgb1(&self, mut rm1: f32, rm2: f32, mut rh: f32) -> f32 {
         if rh < 0.0 {
             rh += 1.0;

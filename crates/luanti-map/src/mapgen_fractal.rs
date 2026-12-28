@@ -42,7 +42,7 @@ pub fn fractal_formula(fractal: u16) -> u16 {
 /// Upstream: `julia = fractal % 2 == 0`.
 #[inline]
 pub fn fractal_is_julia(fractal: u16) -> bool {
-    fractal % 2 == 0
+    fractal.is_multiple_of(2)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -147,15 +147,11 @@ impl MapgenFractalParams {
         }
 
         if let Some(v) = settings.get_v3f_no_ex("mgfractal_scale") {
-            if let Some(v) = v {
-                self.scale = v;
-            }
+            self.scale = v.unwrap_or(self.scale);
         }
 
         if let Some(v) = settings.get_v3f_no_ex("mgfractal_offset") {
-            if let Some(v) = v {
-                self.offset = v;
-            }
+            self.offset = v.unwrap_or(self.offset);
         }
 
         if let Some(v) = settings.get_float_no_ex("mgfractal_slice_w") {

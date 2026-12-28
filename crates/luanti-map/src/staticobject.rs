@@ -47,6 +47,7 @@ impl StaticObject {
     }
 }
 
+#[derive(Default)]
 pub struct StaticObjectList {
     /*
         NOTE: When an object is transformed to active, it is removed
@@ -56,14 +57,6 @@ pub struct StaticObjectList {
     m_active: BTreeMap<u16, StaticObject>,
 }
 
-impl Default for StaticObjectList {
-    fn default() -> Self {
-        StaticObjectList {
-            m_stored: Vec::new(),
-            m_active: BTreeMap::new(),
-        }
-    }
-}
 
 impl StaticObjectList {
     /// Inserts an object to the container.

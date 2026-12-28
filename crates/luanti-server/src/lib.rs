@@ -1,3 +1,10 @@
+// Upstream C++ port fidelity: keep upstream-shaped patterns without clippy
+// noise; see the same note in luanti-map.
+#![allow(clippy::field_reassign_with_default)]
+#![allow(unused_assignments)]
+#![allow(unused_mut)]
+#![allow(dead_code)]
+#![allow(clippy::needless_late_init)]
 // Luanti
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2013 celeron55, Perttu Ahola <celeron55@gmail.com>

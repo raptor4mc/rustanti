@@ -297,6 +297,7 @@ pub fn numeric_absolute<T: PartialOrd + NegLike>(v: T) -> T {
     }
 }
 
+#[allow(private_bounds)] // ZeroLike is an internal bound of the upstream port
 pub fn numeric_sign<T: PartialOrd + PartialEq + NegLike + ZeroLike>(v: T) -> T {
     if v.lt_zero() {
         v.neg_value()
@@ -342,7 +343,7 @@ pub fn is_block_in_sight(
     camera_dir: V3f,
     camera_fov: f32,
     range: f32,
-    mut distance_ptr: Option<&mut f32>,
+    distance_ptr: Option<&mut f32>,
 ) -> bool {
     is_block_in_sight_ex(
         blockpos_b,
@@ -404,7 +405,7 @@ pub fn is_block_in_sight_ex(
         return false;
     }
 
-    if let Some(d) = distance_ptr.as_deref_mut() {
+    if let Some(d) = distance_ptr {
         *d = (len_sq.sqrt() - BLOCK_MAX_RADIUS).max(0.0);
     }
     true
@@ -424,7 +425,7 @@ pub fn adjust_dist(dist: i16, zoom_fov: f32) -> i16 {
     // The heuristic threshold for zooming is half of that.
     const THRESHOLD_FOV: f32 = 1.775_f32 / 2.0;
     let inner = |dist: f32, zoom_fov: f32| -> f32 {
-        if zoom_fov < 0.001 || zoom_fov > THRESHOLD_FOV {
+        if !(0.001..=THRESHOLD_FOV).contains(&zoom_fov) {
             return dist;
         }
         dist * ((1.0 - (THRESHOLD_FOV).cos()) / (1.0 - (zoom_fov / 2.0).cos())).cbrt()

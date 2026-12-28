@@ -1,3 +1,21 @@
+// Upstream C++ port fidelity: keep upstream-shaped patterns (register
+// tables built field-by-field, C-style loops, elided-lifetime shims) without
+// clippy noise; see the same note in luanti-map.
+#![allow(unused_variables)]
+#![allow(unused_imports)]
+#![allow(dead_code)]
+#![allow(unused_mut)]
+#![allow(unused_doc_comments)]
+#![allow(clippy::field_reassign_with_default)]
+#![allow(clippy::type_complexity)]
+#![allow(clippy::useless_conversion)]
+#![allow(clippy::explicit_counter_loop)]
+#![allow(clippy::needless_range_loop)]
+#![allow(clippy::needless_borrow)]
+#![allow(elided_lifetimes_in_paths)]
+#![allow(clippy::collapsible_match)]
+#![allow(clippy::match_like_matches_macro)]
+#![allow(clippy::unnecessary_lazy_evaluations)]
 // Luanti
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 luanti-rs contributors
@@ -40,6 +58,11 @@
 //!   builtin files use (`get_u16`, `get_flags`, ... are not provided yet).
 
 pub mod builtin_boot;
+
+/// Upstream `BUILTIN_MOD_NAME` (`src/script/cpp_api/s_base.h`): the mod
+/// name the builtin boot is loaded under.
+pub const BUILTIN_MOD_NAME: &str = "*builtin*";
+
 pub mod common;
 pub mod cpp_api;
 pub mod script;

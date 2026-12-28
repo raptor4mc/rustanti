@@ -183,7 +183,7 @@ fn matrix4_test_body(seed: u64) {
         // Decrease the precision when the angles are close to gimbal lock, as
         // that breaks the expectations of precision with Tait-Bryan angles.
         // Gimbal lock happens when pitch (the angle applied second) is 90 deg
-        if ((rot.y.abs() - QUARTER_TURN).abs() < 0.01) {
+        if (rot.y.abs() - QUARTER_TURN).abs() < 0.01 {
             let tol = 0.001;
             assert!(matrix_equals(&r, &b, tol), "rot={:?}", rot);
         } else {

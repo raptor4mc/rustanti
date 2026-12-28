@@ -33,8 +33,8 @@ pub struct Settings {
 }
 
 impl Settings {
-	/// Parse a `minetest.conf`-style string: `#` comment lines and
-	/// `key = value` pairs; values keep surrounding whitespace stripped.
+    /// Parse a `minetest.conf`-style string: `#` comment lines and
+    /// `key = value` pairs; values keep surrounding whitespace stripped.
 	pub fn parse(conf: &str) -> Self {
 		let mut values = HashMap::new();
 		for line in conf.lines() {
@@ -53,8 +53,8 @@ impl Settings {
 		self.values.get(key).map(String::as_str)
 	}
 
-	/// `settings:get_bool(key, default)`: stored `"true"`/`"false"` (and
-	/// `1`/`0`, matching the engine's `Settings::getBool`), otherwise default.
+    /// `settings:get_bool(key, default)`: stored `"true"`/`"false"` (and
+    /// `1`/`0`, matching the engine's `Settings::getBool`), otherwise default.
 	pub fn get_bool(&self, key: &str, default: bool) -> bool {
 		match self.get(key) {
 			Some("true") | Some("1") => true,
@@ -96,6 +96,10 @@ pub struct ScriptApiBase {
 	lua: Lua,
 	clock: Rc<RefCell<SimClock>>,
 	last_run_mod: Rc<RefCell<String>>,
+    /// `CUSTOM_RIDX_CURRENT_MOD_NAME` (upstream `ModNameStorer`): the mod
+    /// name scoped to the script currently being loaded, `None` outside a
+    /// `loadMod`/builtin-boot scope.
+	current_mod_name: Rc<RefCell<Option<String>>>,
 	builtin_path: PathBuf,
 	world_path: PathBuf,
 	mod_paths: Rc<RefCell<HashMap<String, PathBuf>>>,
@@ -110,9 +114,9 @@ pub struct ScriptApiBase {
 }
 
 impl ScriptApiBase {
-	/// Create the engine: fresh Lua state with the deterministic clock and
-	/// the minimal `core.*` stub surface installed, backed by the default
-	/// real registries ([`crate::cpp_api::l_item::ServerRegistries`]).
+    /// Create the engine: fresh Lua state with the deterministic clock and
+    /// the minimal `core.*` stub surface installed, backed by the default
+    /// real registries ([`crate::cpp_api::l_item::ServerRegistries`]).
 	pub fn new(builtin_path: impl Into<PathBuf>, world_path: impl Into<PathBuf>) -> ScriptResult<Self> {
 		Self::new_with_registries(
 			builtin_path,
@@ -121,9 +125,9 @@ impl ScriptApiBase {
 		)
 	}
 
-	/// Like [`Self::new`], but backed by a caller-provided
-	/// [`crate::cpp_api::l_item::ContentRegistries`] implementation (used by
-	/// tests that record registrations instead of holding real managers).
+    /// Like [`Self::new`], but backed by a caller-provided
+    /// [`crate::cpp_api::l_item::ContentRegistries`] implementation (used by
+    /// tests that record registrations instead of holding real managers).
 	pub fn new_with_registries(
 		builtin_path: impl Into<PathBuf>,
 		world_path: impl Into<PathBuf>,
@@ -141,6 +145,7 @@ impl ScriptApiBase {
 			lua,
 			clock: clock.clone(),
 			last_run_mod: Rc::new(RefCell::new("??".to_string())),
+			current_mod_name: Rc::new(RefCell::new(None)),
 			builtin_path: builtin_path.into(),
 			world_path: world_path.into(),
 			mod_paths: Rc::new(RefCell::new(HashMap::new())),
@@ -170,23 +175,37 @@ impl ScriptApiBase {
 		self.clock.clone()
 	}
 
-	/// Upstream `ScriptApiBase::setOriginDirect`.
+    /// Upstream `ScriptApiBase::setOriginDirect`.
 	pub fn set_origin_direct(&self, origin: &str) {
-		*self.last_run_mod.borrow_mut() = if origin.is_empty() { "??".to_string() } else { origin.to_string() };
+        *self.last_run_mod.borrow_mut() = if origin.is_empty() { "??".to_string() } else { origin.to_string() };
 	}
 
+    /// Upstream `ScriptApiBase::getCurrentModNameInsecure` (the
+    /// `CUSTOM_RIDX_CURRENT_MOD_NAME` registry entry): the mod name of the
+    /// script currently being loaded, empty outside a load scope.
 	pub fn get_current_modname(&self) -> String {
-		self.last_run_mod.borrow().clone()
+		self.current_mod_name.borrow().clone().unwrap_or_default()
 	}
 
-	/// Inject the mod environment: modname -> path.
+    /// Upstream `ModNameStorer`: scope the current mod name to a script
+    /// load (paired with [`Self::clear_current_mod_name`]).
+	pub fn set_current_mod_name(&self, name: &str) {
+        *self.current_mod_name.borrow_mut() = Some(name.to_string());
+	}
+
+    /// Upstream `ModNameStorer::~ModNameStorer`.
+	pub fn clear_current_mod_name(&self) {
+        *self.current_mod_name.borrow_mut() = None;
+	}
+
+    /// Inject the mod environment: modname -> path.
 	pub fn add_mod(&self, name: &str, path: impl Into<PathBuf>) {
 		self.mod_paths.borrow_mut().insert(name.to_string(), path.into());
 	}
 
-	/// Replace the settings store (call before loading builtin).
+    /// Replace the settings store (call before loading builtin).
 	pub fn set_settings(&self, settings: Settings) {
-		*self.settings.borrow_mut() = settings;
+        *self.settings.borrow_mut() = settings;
 	}
 
 	pub fn log_entries(&self) -> Vec<LogLine> {
@@ -197,44 +216,44 @@ impl ScriptApiBase {
 		self.registry.clone()
 	}
 
-	/// The content registries backing `core.register_item_raw` &
-	/// friends (`getWritableItemDefManager()` + node/craft managers).
+    /// The content registries backing `core.register_item_raw` &
+    /// friends (`getWritableItemDefManager()` + node/craft managers).
 	pub fn content_registries(&self) -> crate::cpp_api::l_item::ContentRegistriesHandle {
 		self.content.clone()
 	}
 
-	/// The env-node hook (`GET_ENV_PTR`). Starts as [`NullEnv`]; the host
-	/// swaps in its implementation before loading scripts via
-	/// [`Self::set_env_iface`].
+    /// The env-node hook (`GET_ENV_PTR`). Starts as [`NullEnv`]; the host
+    /// swaps in its implementation before loading scripts via
+    /// [`Self::set_env_iface`].
 	pub fn env_iface(&self) -> crate::cpp_api::l_env::EnvScriptIfaceHandle {
 		self.env_cell.current()
 	}
 
-	/// Replace the env-node hook (call before loading builtin so the
-	/// already-installed closures see the new implementation).
+    /// Replace the env-node hook (call before loading builtin so the
+    /// already-installed closures see the new implementation).
 	pub fn set_env_iface(&self, iface: crate::cpp_api::l_env::EnvScriptIfaceHandle) {
-		*self.env_cell.0.borrow_mut() = iface;
+        *self.env_cell.0.borrow_mut() = iface;
 	}
 
-	/// The Lua `read_node` conversion function registered by builtin
-	/// (upstream `CUSTOM_RIDX_READ_NODE`).
+    /// The Lua `read_node` conversion function registered by builtin
+    /// (upstream `CUSTOM_RIDX_READ_NODE`).
 	pub fn read_node_slot(&self) -> crate::cpp_api::l_env::NodeConversionSlot {
 		self.read_node.clone()
 	}
 
-	/// The Lua `push_node` conversion function (upstream
-	/// `CUSTOM_RIDX_PUSH_NODE`).
+    /// The Lua `push_node` conversion function (upstream
+    /// `CUSTOM_RIDX_PUSH_NODE`).
 	pub fn push_node_slot(&self) -> crate::cpp_api::l_env::NodeConversionSlot {
 		self.push_node.clone()
 	}
 
-	/// The server inventory manager backing `core.get_inventory` &
-	/// InvRef (`getServerInventoryMgr()`).
+    /// The server inventory manager backing `core.get_inventory` &
+    /// InvRef (`getServerInventoryMgr()`).
 	pub fn inventories(&self) -> Rc<RefCell<crate::cpp_api::l_inventory::ServerInventoryMgr>> {
 		self.inventories.clone()
 	}
 
-	/// Log one line (used by `core.log` and from Rust-side code).
+    /// Log one line (used by `core.log` and from Rust-side code).
 	pub fn log(&self, level: &str, message: &str) {
 		self.log.borrow_mut().push(LogLine {
 			level: level.to_string(),
@@ -242,11 +261,11 @@ impl ScriptApiBase {
 		});
 	}
 
-	/// Install `os.time` derived from the simulation clock so that the boot
-	/// sequence (`math.randomseed` in `builtin/init.lua`) is deterministic.
-	/// Also provides the LuaJIT/5.1 `unpack` global (upstream runs LuaJIT;
-	/// builtin scripts like `builtin/async/game.lua` and
-	/// `builtin/game/async.lua` call the bare global).
+    /// Install `os.time` derived from the simulation clock so that the boot
+    /// sequence (`math.randomseed` in `builtin/init.lua`) is deterministic.
+    /// Also provides the LuaJIT/5.1 `unpack` global (upstream runs LuaJIT;
+    /// builtin scripts like `builtin/async/game.lua` and
+    /// `builtin/game/async.lua` call the bare global).
 	fn install_deterministic_os_time(&self) -> ScriptResult<()> {
 		let clock = self.clock.clone();
 		let os: mlua::Table = self.lua.globals().get("os")?;
@@ -282,9 +301,9 @@ impl ScriptApiBase {
 		Ok(())
 	}
 
-	/// Install the minimal `core.*` stub surface needed to boot upstream
-	/// `builtin/init.lua` and the `game` chain without errors. Functions that
-	/// the builtin Lua itself defines later simply get overridden.
+    /// Install the minimal `core.*` stub surface needed to boot upstream
+    /// `builtin/init.lua` and the `game` chain without errors. Functions that
+    /// the builtin Lua itself defines later simply get overridden.
 	fn install_core_stubs(&self) -> ScriptResult<()> {
 		let lua = &self.lua;
 		let core = lua.create_table()?;
@@ -330,11 +349,20 @@ impl ScriptApiBase {
 				Ok(builtin_for_path.clone())
 			})?,
 		)?;
-		let last_mod_a = self.last_run_mod.clone();
+		let last_mod_a = self.current_mod_name.clone();
 		let last_mod_b = self.last_run_mod.clone();
+		let last_mod_fallback = self.last_run_mod.clone();
 		core.set(
 			"get_current_modname",
-			lua.create_function(move |_, ()| Ok(last_mod_a.borrow().clone()))?,
+			// Upstream l_getCurrentModName (l_util.cpp): the current load
+			// scope's mod name, falling back to the last run mod origin.
+			lua.create_function(move |_, ()| {
+				let current = last_mod_a.borrow().clone();
+				match current {
+					Some(name) if !name.is_empty() => Ok(name),
+					_ => Ok(last_mod_fallback.borrow().clone()),
+				}
+			})?,
 		)?;
 		core.set(
 			"get_last_run_mod",
@@ -344,7 +372,7 @@ impl ScriptApiBase {
 		core.set(
 			"set_last_run_mod",
 			lua.create_function(move |_, mod_: String| {
-				*last_mod_c.borrow_mut() = mod_;
+                *last_mod_c.borrow_mut() = mod_;
 				Ok(())
 			})?,
 		)?;
@@ -446,7 +474,7 @@ impl ScriptApiBase {
 			core.set(
 				"set_read_node",
 				lua.create_function(move |_, func: mlua::Function| {
-					*slot.borrow_mut() = Some(func);
+                    *slot.borrow_mut() = Some(func);
 					Ok(())
 				})?,
 			)?;
@@ -456,7 +484,7 @@ impl ScriptApiBase {
 			core.set(
 				"set_push_node",
 				lua.create_function(move |_, func: mlua::Function| {
-					*slot.borrow_mut() = Some(func);
+                    *slot.borrow_mut() = Some(func);
 					Ok(())
 				})?,
 			)?;
@@ -541,10 +569,10 @@ impl ScriptApiBase {
 		Ok(())
 	}
 
-	/// Call a registered callback with upstream error formatting
-	/// (`fxn` = event name). Mirrors `ScriptApiBase::runCallbacks` without
-	/// the mode filtering (generic stubs run callbacks in registration order
-	/// and propagate the first error).
+    /// Call a registered callback with upstream error formatting
+    /// (`fxn` = event name). Mirrors `ScriptApiBase::runCallbacks` without
+    /// the mode filtering (generic stubs run callbacks in registration order
+    /// and propagate the first error).
 	pub fn run_callbacks(&self, event: &str, args: impl IntoIterator<Item = Value>) -> ScriptResult<Option<Value>> {
 		let funcs = {
 			let reg = self.registry.borrow();

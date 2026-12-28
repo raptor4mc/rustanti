@@ -43,8 +43,8 @@ pub enum PackedValue {
 }
 
 impl PackedValue {
-	/// Pack a value taken from the given Lua state
-	/// (upstream `script_pack(L, idx)`).
+    /// Pack a value taken from the given Lua state
+    /// (upstream `script_pack(L, idx)`).
 	pub fn pack(lua: &Lua, value: Value) -> ScriptResult<Self> {
 		ensure_identity_table(lua)?;
 		let mut path: Vec<i64> = Vec::new();
@@ -53,7 +53,7 @@ impl PackedValue {
 		out
 	}
 
-	/// Unpack into a fresh `mlua::Value` (upstream `script_unpack(L, pv)`).
+    /// Unpack into a fresh `mlua::Value` (upstream `script_unpack(L, pv)`).
 	pub fn unpack(&self, lua: &Lua) -> ScriptResult<Value> {
 		unpack_inner(lua, self)
 	}

@@ -363,7 +363,7 @@ pub fn block_is_underground(seed: u64, blockpos: V3s16, water_level: i32) -> boo
     let minimum_groundlevel = water_level as i16;
     let _ = seed;
 
-    blockpos.y * MAP_BLOCKSIZE as i16 + MAP_BLOCKSIZE as i16 <= minimum_groundlevel
+    blockpos.y * MAP_BLOCKSIZE + MAP_BLOCKSIZE <= minimum_groundlevel
 }
 
 /// `MapgenV6` virtual read/write hooks wired into the pluggable params factory.

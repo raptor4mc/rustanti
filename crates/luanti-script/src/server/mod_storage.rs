@@ -20,25 +20,25 @@ use std::rc::Rc;
 /// Port of `src/database/database.h::ModStorageDatabase`. All names /
 /// keys / values are raw strings, exactly like upstream.
 pub trait ModStorageDatabase {
-	/// `beginSave()`
+    /// `beginSave()`
 	fn begin_save(&mut self) {}
-	/// `endSave()`: flush pending changes to the backing store.
+    /// `endSave()`: flush pending changes to the backing store.
 	fn end_save(&mut self);
-	/// `getModEntries(modname, storage)`
+    /// `getModEntries(modname, storage)`
 	fn get_mod_entries(&mut self, modname: &str, storage: &mut HashMap<String, String>);
-	/// `getModKeys(modname, storage)`
+    /// `getModKeys(modname, storage)`
 	fn get_mod_keys(&mut self, modname: &str, storage: &mut Vec<String>);
-	/// `getModEntry(modname, key, value)` — `Ok(true)` + value if present.
+    /// `getModEntry(modname, key, value)` — `Ok(true)` + value if present.
 	fn get_mod_entry(&mut self, modname: &str, key: &str) -> Option<String>;
-	/// `hasModEntry(modname, key)`
+    /// `hasModEntry(modname, key)`
 	fn has_mod_entry(&mut self, modname: &str, key: &str) -> bool;
-	/// `setModEntry(modname, key, value)`
+    /// `setModEntry(modname, key, value)`
 	fn set_mod_entry(&mut self, modname: &str, key: &str, value: &str) -> bool;
-	/// `removeModEntry(modname, key)`
+    /// `removeModEntry(modname, key)`
 	fn remove_mod_entry(&mut self, modname: &str, key: &str) -> bool;
-	/// `removeModEntries(modname)`
+    /// `removeModEntries(modname)`
 	fn remove_mod_entries(&mut self, modname: &str) -> bool;
-	/// `listMods(res)`
+    /// `listMods(res)`
 	fn list_mods(&mut self, res: &mut Vec<String>);
 }
 
@@ -48,15 +48,15 @@ pub trait ModStorageDatabase {
 /// mods modified since the last save.
 pub struct ModStorageDatabaseFiles {
 	storage_dir: PathBuf,
-	/// `m_mod_storage`: modname -> JSON object (member = key, string member
-	/// value = entry value).
+    /// `m_mod_storage`: modname -> JSON object (member = key, string member
+    /// value = entry value).
 	storage: HashMap<String, serde_json::Map<String, serde_json::Value>>,
-	/// `m_modified`: mods with pending writes.
+    /// `m_modified`: mods with pending writes.
 	modified: HashSet<String>,
 }
 
 impl ModStorageDatabaseFiles {
-	/// `ModStorageDatabaseFiles(savedir)`.
+    /// `ModStorageDatabaseFiles(savedir)`.
 	pub fn new(savedir: impl AsRef<Path>) -> Self {
 		Self {
 			storage_dir: savedir.as_ref().join("mod_storage"),
@@ -65,9 +65,9 @@ impl ModStorageDatabaseFiles {
 		}
 	}
 
-	/// `getOrCreateJson(modname)`: lazily decode
-	/// `<storage_dir>/<modname>` into memory, creating an empty object when
-	/// the file does not exist.
+    /// `getOrCreateJson(modname)`: lazily decode
+    /// `<storage_dir>/<modname>` into memory, creating an empty object when
+    /// the file does not exist.
 	fn get_or_create_json(&mut self, modname: &str) -> &mut serde_json::Map<String, serde_json::Value> {
 		if !self.storage.contains_key(modname) {
 			let mut meta = serde_json::Map::new();
@@ -224,17 +224,17 @@ impl ModStorage {
 		&self.mod_name
 	}
 
-	/// `ModStorage::clear()`
+    /// `ModStorage::clear()`
 	pub fn clear(&mut self) {
 		self.database.borrow_mut().remove_mod_entries(&self.mod_name);
 	}
 
-	/// `ModStorage::contains()`
+    /// `ModStorage::contains()`
 	pub fn contains(&self, name: &str) -> bool {
 		self.database.borrow_mut().has_mod_entry(&self.mod_name, name)
 	}
 
-	/// `ModStorage::setString()`: an empty value removes the entry.
+    /// `ModStorage::setString()`: an empty value removes the entry.
 	pub fn set_string(&mut self, name: &str, var: &str) -> bool {
 		if var.is_empty() {
 			self.database.borrow_mut().remove_mod_entry(&self.mod_name, name)
@@ -243,17 +243,17 @@ impl ModStorage {
 		}
 	}
 
-	/// `ModStorage::getStrings()`
+    /// `ModStorage::getStrings()`
 	pub fn get_strings(&self, place: &mut HashMap<String, String>) {
 		self.database.borrow_mut().get_mod_entries(&self.mod_name, place);
 	}
 
-	/// `ModStorage::getKeys()`
+    /// `ModStorage::getKeys()`
 	pub fn get_keys(&self, place: &mut Vec<String>) {
 		self.database.borrow_mut().get_mod_keys(&self.mod_name, place);
 	}
 
-	/// `ModStorage::getStringRaw()`
+    /// `ModStorage::getStringRaw()`
 	pub fn get_string_raw(&self, name: &str) -> Option<String> {
 		self.database.borrow_mut().get_mod_entry(&self.mod_name, name)
 	}

@@ -193,15 +193,11 @@ impl<T: Scalar> Rect<T> {
     /// the points are swapped.
     pub fn repair(&mut self) {
         if self.lower_right_corner.x < self.upper_left_corner.x {
-            let t = self.lower_right_corner.x;
-            self.lower_right_corner.x = self.upper_left_corner.x;
-            self.upper_left_corner.x = t;
+            std::mem::swap(&mut self.lower_right_corner.x, &mut self.upper_left_corner.x);
         }
 
         if self.lower_right_corner.y < self.upper_left_corner.y {
-            let t = self.lower_right_corner.y;
-            self.lower_right_corner.y = self.upper_left_corner.y;
-            self.upper_left_corner.y = t;
+            std::mem::swap(&mut self.lower_right_corner.y, &mut self.upper_left_corner.y);
         }
     }
 

@@ -137,7 +137,7 @@ pub const WALLMOUNTED_TO_FACEDIR: [u8; 8] = [
     8,
     4 + 2,
     20 + 1, // special 1
-    0 + 1,  // special 2
+    1,  // special 2
 ];
 
 pub const WALLMOUNTED_DIRS: [V3s16; 8] = [

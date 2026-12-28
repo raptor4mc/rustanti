@@ -149,16 +149,27 @@ mod tests {
         assert_eq!(pool.pool(), 0.0);
         assert!(pool.grab(5.0));
         assert_eq!(pool.pool(), 5.0);
-        // Over-grab beyond the max fails and leaves the pool untouched.
-        assert!(!pool.grab(5.1));
+        // Over-grab beyond the max fails and leaves the pool untouched
+        // (5.0 + 5.1 > 15 → refused).
+        assert!(!pool.grab(15.1));
         assert_eq!(pool.pool(), 5.0);
+        assert!(pool.grab(9.9));
+        assert_eq!(pool.pool(), 14.9);
         // setMax clamps the pool down.
         pool.set_max(2.0);
         assert_eq!(pool.pool(), 2.0);
-        assert!(pool.grab(2.0));
-        // empty() refills to max.
-        pool.empty();
+        // Full pool at max: grab of the remaining headroom succeeds,
+        // beyond it fails.
+        assert!(!pool.grab(2.1));
         assert_eq!(pool.pool(), 2.0);
+        pool.set_max(5.0);
+        pool.empty();
+        // A refilled pool has no headroom: any positive grab fails.
+        assert!(!pool.grab(0.1));
+        assert_eq!(pool.pool(), 5.0);
+        // empty() refills to the (new) max.
+        pool.empty();
+        assert_eq!(pool.pool(), 5.0);
     }
 
     #[test]

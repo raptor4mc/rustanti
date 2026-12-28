@@ -8,15 +8,11 @@ use crate::mapnode::{ContentT, MapNode, CONTENT_AIR, CONTENT_IGNORE};
 
 /// Upstream `MapgenSinglenodeParams` — singlenode has no parameters.
 #[derive(Debug, Clone, PartialEq)]
+#[derive(Default)]
 pub struct MapgenSinglenodeParams {
     pub spflags: u32,
 }
 
-impl Default for MapgenSinglenodeParams {
-    fn default() -> Self {
-        MapgenSinglenodeParams { spflags: 0 }
-    }
-}
 
 impl MapgenSinglenodeParams {
     /// Upstream `readParams` (empty).

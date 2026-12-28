@@ -729,7 +729,7 @@ impl MapgenV7 {
     /// biome, cave, liquid and lighting stages are bit-exact.
     pub fn make_chunk(&mut self, data: &mut BlockMakeData) {
         // Pre-conditions
-        assert!(data.vmanip.m_data.len() > 0);
+        assert!(!data.vmanip.m_data.is_empty());
 
         self.base.generating = true;
 

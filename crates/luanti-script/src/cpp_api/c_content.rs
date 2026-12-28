@@ -89,7 +89,7 @@ fn float_field_or(table: &Table, key: &str, default: f64) -> ScriptResult<f64> {
 	Ok(float_field(table, key)?.unwrap_or(default))
 }
 
-fn table_field<'a>(lua: &'a Lua, table: &Table, key: &str) -> ScriptResult<Option<Table>> {
+fn table_field(lua: &Lua, table: &Table, key: &str) -> ScriptResult<Option<Table>> {
 	match table.get::<Option<Value>>(key)? {
 		Some(Value::Table(t)) => Ok(Some(t)),
 		Some(Value::Nil) | None => Ok(None),
@@ -98,10 +98,6 @@ fn table_field<'a>(lua: &'a Lua, table: &Table, key: &str) -> ScriptResult<Optio
 			key,
 			crate::common::helper::lua_type_name(&other)
 		))),
-		_ => {
-			let _ = lua;
-			Ok(None)
-		}
 	}
 }
 
@@ -223,7 +219,7 @@ pub fn read_color(value: &Value, color: &mut SColor) -> bool {
 			let r = t.get::<Option<i64>>("r").ok().flatten().unwrap_or(0);
 			let g = t.get::<Option<i64>>("g").ok().flatten().unwrap_or(0);
 			let b = t.get::<Option<i64>>("b").ok().flatten().unwrap_or(0);
-			*color = SColor::argb(a as u32, r as u32, g as u32, b as u32);
+            *color = SColor::argb(a as u32, r as u32, g as u32, b as u32);
 			true
 		}
 		Value::Integer(i) => {
@@ -237,7 +233,7 @@ pub fn read_color(value: &Value, color: &mut SColor) -> bool {
 		Value::String(s) => match s.to_str() {
 			Ok(hex) => match parse_color_string(&hex) {
 				Some(c) => {
-					*color = c;
+                    *color = c;
 					true
 				}
 				None => false,
@@ -629,7 +625,7 @@ fn read_nodebox(lua: &Lua, value: &Value) -> ScriptResult<NodeBox> {
 	] {
 		if let Some(v) = t.get::<Option<Value>>(field)? {
 			if let Value::Table(_) = v {
-				*target = read_aabb3f(lua, &v, BS)?;
+                *target = read_aabb3f(lua, &v, BS)?;
 			}
 		}
 	}
@@ -704,7 +700,7 @@ fn read_tiles(
 	if count > 0 && count < 6 {
 		let lasttile = tiledefs[count - 1].clone();
 		for t in tiledefs[count..].iter_mut() {
-			*t = lasttile.clone();
+            *t = lasttile.clone();
 		}
 	}
 	Ok(())

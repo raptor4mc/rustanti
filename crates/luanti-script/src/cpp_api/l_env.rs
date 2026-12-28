@@ -714,10 +714,8 @@ pub fn install(
                     // checkFloatPos: node-coordinates * BS.
                     let pos = read_v3f(&pos)? * BS;
                     let staticdata = staticdata.unwrap_or_default();
-                    let id = match {
-                        let out = env.borrow_mut().add_entity(pos, &name, &staticdata);
-                        out
-                    } {
+                    let out = env.borrow_mut().add_entity(pos, &name, &staticdata);
+                    let id = match out {
                         Some(id) if id != 0 => id,
                         // If failed to add, return nothing (reads as nil).
                         _ => return Ok(MultiValue::new()),

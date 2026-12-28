@@ -1,3 +1,4 @@
+#![allow(clippy::field_reassign_with_default)]
 // Luanti
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 luanti-rs contributors
@@ -15,11 +16,11 @@ use std::rc::Rc;
 
 use luanti_map::itemdef::{ItemDefManagerLike, ItemDefinition, ItemType};
 use luanti_map::irr_math::{V3f, V3s16};
-use luanti_map::mapnode::{ContentLightingFlags, ContentT, MapNode, CONTENT_AIR, CONTENT_IGNORE};
+use luanti_map::mapnode::{ContentLightingFlags, ContentT, MapNode, CONTENT_AIR};
 use luanti_map::nodedef::{ContentParamType, ContentFeatures, ContentParamType2};
 use luanti_map::voxel::{VoxelArea, VoxelManipulator, VOXELFLAG_NO_DATA};
 use luanti_script::builtin_boot::{boot_builtin, BuiltinMode};
-use luanti_script::cpp_api::l_env::{EnvScriptIface, EnvScriptIfaceImpl};
+use luanti_script::cpp_api::l_env::EnvScriptIface;
 use luanti_script::cpp_api::l_item::{ContentRegistries, ServerRegistries};
 use luanti_script::cpp_api::s_base::ScriptApiBase;
 

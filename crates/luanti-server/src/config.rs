@@ -54,8 +54,7 @@ impl ServerConfig {
         let mut it = args.iter();
         while let Some(arg) = it.next() {
             let mut value = || -> Result<String, ArgError> {
-                it.next()
-                    .map(|v| v.clone())
+                it.next().cloned()
                     .ok_or_else(|| ArgError(format!("missing value for {arg}")))
             };
             match arg.as_str() {

@@ -14,7 +14,7 @@ use crate::noise::{
 };
 use crate::strfnd::BasicStrfnd;
 use crate::string::{
-    is_yes, itos, lowercase, mystof, mystoi, mystoi_clamped, read_flag_string,
+    is_yes, itos, mystof, mystoi, mystoi_clamped, read_flag_string,
     str_starts_with, str_to_v3f, stoi64, trim, write_flag_string, FlagDesc as StringFlagDesc,
 };
 use crate::vector::V3f;
@@ -110,8 +110,8 @@ impl Settings {
 
     /// Remove a layer from the global hierarchy and return it (upstream `delete`).
     pub fn delete_layer(sl: SettingsLayer) {
-        let obj = G_HIERARCHY.with(|h| h.borrow_mut().on_layer_removed(sl as usize));
-        drop(obj);
+        G_HIERARCHY.with(|h| h.borrow_mut().on_layer_removed(sl as usize));
+        let _ = ();
     }
 
     pub fn new(end_tag: &str) -> Self {
@@ -827,9 +827,9 @@ impl Settings {
         S_FLAGS.with(|s| s.borrow().get(name).copied())
     }
 
-    fn parse_config_object<'l>(
+    fn parse_config_object(
         &self,
-        line: &'l str,
+        line: &str,
         name: &mut String,
         value: &mut String,
     ) -> SettingsParseEvent {

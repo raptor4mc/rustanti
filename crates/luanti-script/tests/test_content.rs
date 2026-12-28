@@ -49,7 +49,7 @@ fn as_item_definition(
 
 #[test]
 fn test_boot_registers_builtin_items_and_nodes() {
-	let (base, server) = booted();
+	let (_base, server) = booted();
 	let r = server.borrow_mut();
 
 	// Item definitions: hand "", unknown, air, ignore.
@@ -422,7 +422,7 @@ fn lua_error_contains(base: &ScriptApiBase, code: &str, needle: &str) {
 
 #[test]
 fn test_craft_error_messages_match_upstream() {
-	let (base, server) = booted();
+	let (base, _server) = booted();
 	base.set_origin_direct("testmod");
 	base.lua()
 		.load(r#"core.register_craftitem("testmod:wood", { description = "Wood" })"#)
@@ -477,7 +477,7 @@ fn test_craft_error_messages_match_upstream() {
 
 #[test]
 fn test_clear_craft() {
-	let (base, server) = booted();
+	let (base, _server) = booted();
 	base.set_origin_direct("testmod");
 	base.lua()
 		.load(
@@ -512,7 +512,7 @@ fn test_clear_craft() {
 
 #[test]
 fn test_content_id_roundtrip() {
-	let (base, server) = booted();
+	let (base, _server) = booted();
 	base.set_origin_direct("testmod");
 	base.lua()
 		.load(r#"core.register_node("testmod:stone", { description = "Stone" })"#)
@@ -525,7 +525,7 @@ fn test_content_id_roundtrip() {
 		.unwrap();
 	let name: String = base
 		.lua()
-		.load(&format!("return core.get_name_from_content_id({id})"))
+		.load(format!("return core.get_name_from_content_id({id})"))
 		.eval()
 		.unwrap();
 	assert_eq!(name, "testmod:stone");
@@ -577,7 +577,7 @@ fn test_unregister_item() {
 
 #[test]
 fn test_stack_max_rangelim_and_hand_toolcaps() {
-	let (base, server) = booted();
+	let (base, _server) = booted();
 	let lua = base.lua();
 	let t: mlua::Table = lua.load(r#"return { stack_max = 0 }"#).eval().unwrap();
 	let def = as_item_definition(lua, &t);
@@ -585,7 +585,7 @@ fn test_stack_max_rangelim_and_hand_toolcaps() {
 
 	let t: mlua::Table = lua.load(r#"return { stack_max = 70000 }"#).eval().unwrap();
 	let def = as_item_definition(lua, &t);
-	assert_eq!(def.stack_max, u16::MAX as u16, "rangelim clamps to 65535");
+	assert_eq!(def.stack_max, u16::MAX, "rangelim clamps to 65535");
 
 	// hand ("" name) always gains ToolCapabilities
 	let t: mlua::Table = lua.load(r#"return { name = "" }"#).eval().unwrap();
@@ -662,7 +662,7 @@ fn test_trait_hooks_record_boot_registrations() {
 // Silence unused import when c_content is only used in some tests.
 #[test]
 fn test_craft_read_helpers_are_public_surface() {
-	let (base, server) = booted();
+	let (base, _server) = booted();
 	let lua = base.lua();
 	let v: mlua::Value = lua
 		.load(r#"return {{{"a", "b"}}, }"#)

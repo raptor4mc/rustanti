@@ -21,7 +21,7 @@ use crate::voxel::VoxelManipulator;
 
 pub type Biome = u16;
 
-//// Ore generation flags
+/// Ore generation flags
 pub const OREFLAG_ABSHEIGHT: u32 = 0x01; // Non-functional but kept to not break flags
 pub const OREFLAG_PUFF_CLIFFS: u32 = 0x02;
 pub const OREFLAG_PUFF_ADDITIVE: u32 = 0x04;
@@ -146,7 +146,7 @@ pub trait Ore {
 
         let actual_ymin = nmin.y.max(p.y_min);
         let actual_ymax = nmax.y.min(p.y_max);
-        if p.clust_size >= actual_ymax - actual_ymin + 1 {
+        if p.clust_size > actual_ymax - actual_ymin {
             return 0;
         }
 
