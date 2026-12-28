@@ -43,9 +43,9 @@ Box: 2 cores / 7 GB — builds are slow; stagger verification, never build in pa
 | 5 | luanti-script: env node API, inventory/itemstack surface, SRP-6a + login handshake (bit-exact vs compiled C), async engine, l_server, privs, shutdown state | ✅ done — 465 tests |
 | 6 | net depth (TOCLIENT_* parse, chat module, modchannels), server mod-loading + mod storage + game bootstrap scoreboard, formspec parser | ✅ done — 614 tests |
 | 7 | server core assembly (Server struct, clientiface session layer, player mgmt, config/world setup, SRP login, chat routing, shutdown state machine) → **first launchable binary** (`luanti-server` dedicated server) + full loopback e2e lifecycle test | ✅ done — 635 tests |
-| 8 | render (Vulkan default + OpenGL fallback via RenderBackend trait), client-side prep (content_mapblock mesh data) | queued |
+| 8 (server half) | client-playable server: definition wire bodies (byte-exact itemdef pv51/pv43, nodedef blob, media announce), CLIENT_READY, block streaming + emerge queue, inventory sync over the wire, interact (dig/place + anticheat + node callbacks), chat commands | ✅ done — 670 tests, clippy clean |
 
-## Wave 7 — what a real official client can/can't do against the binary
+## Wave 8 — what a real official client can/can't do against the binary
 
 `cargo run -p luanti-server -- --world <world> --gameid <gameid>` assembles the
 full dedicated server (config/defaults, world + DB backends, builtin boot, mod
