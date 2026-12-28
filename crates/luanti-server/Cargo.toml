@@ -15,6 +15,7 @@ luanti-script = { path = "../luanti-script" }
 luanti-map = { path = "../luanti-map" }
 luanti-util = { path = "../luanti-util" }
 libc = "0.2"
+mlua = { version = "0.10", features = ["lua54", "vendored"] }
 # media announcement compression (TOCLIENT_ANNOUNCE_MEDIA, proto >= 48)
 zstd = "0.14"
 

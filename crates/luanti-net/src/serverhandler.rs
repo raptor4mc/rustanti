@@ -229,6 +229,9 @@ pub struct SaoView {
     pub dead: bool,
     pub immortal: bool,
     pub attached: bool,
+    /// `getBasePosition()` (the SAO base position; the eye/last-good
+    /// positions coincide for players).
+    pub base_position: V3f,
     pub eye_position: V3f,
     pub last_good_position: V3f,
     pub hp: i32,
@@ -558,6 +561,10 @@ pub enum ToServerHandler {
     SrpBytesA,
     /// `handleCommand_SrpBytesM` (SRP-6a proof M verification).
     SrpBytesM,
+    /// `handleCommand_ClientReady` (0x43).
+    ClientReady,
+    /// `handleCommand_RequestMedia` (0x40).
+    RequestMedia,
     /// Table entry kept but the handler is not ported in this wave (see
     /// module docs).
     Unported(&'static str),
@@ -647,10 +654,10 @@ pub fn to_server_command_table(command: u16) -> Option<ToServerCommandHandler> {
         0x3b => e("TOSERVER_NODEMETA_FIELDS", ServerPacketState::Ingame, ToServerHandler::Unported("TOSERVER_NODEMETA_FIELDS")),
         0x3c => e("TOSERVER_INVENTORY_FIELDS", ServerPacketState::Ingame, ToServerHandler::Unported("TOSERVER_INVENTORY_FIELDS")),
         0x3d..=0x3f => null(),
-        0x40 => e("TOSERVER_REQUEST_MEDIA", ServerPacketState::Startup, ToServerHandler::Unported("TOSERVER_REQUEST_MEDIA")),
+        0x40 => e("TOSERVER_REQUEST_MEDIA", ServerPacketState::Startup, ToServerHandler::RequestMedia),
         0x41 => e("TOSERVER_HAVE_MEDIA", ServerPacketState::Ingame, ToServerHandler::Unported("TOSERVER_HAVE_MEDIA")),
         0x42 => null(),
-        0x43 => e("TOSERVER_CLIENT_READY", ServerPacketState::Startup, ToServerHandler::Unported("TOSERVER_CLIENT_READY")),
+        0x43 => e("TOSERVER_CLIENT_READY", ServerPacketState::Startup, ToServerHandler::ClientReady),
         0x44..=0x4f => null(),
         0x50 => e(
             "TOSERVER_FIRST_SRP",
@@ -869,10 +876,73 @@ pub trait ServerPacketHandlerEnv {
     /// `Server::DenySudoAccess(peer_id)` (TOCLIENT_DENY_SUDO_MODE).
     fn deny_sudo_access(&mut self, _peer_id: u16) {}
 
+    // --- client readiness / media handshake ---
+    /// `client->setVersionInfo(major, minor, patch, full_ver)` + the
+    /// formsspec-version bookkeeping of `handleCommand_ClientReady`.
+    fn set_client_version_info(
+        &mut self,
+        _peer_id: u16,
+        _major: u8,
+        _minor: u8,
+        _patch: u8,
+        _full_ver: &str,
+        _formspec_version: u16,
+    ) {
+    }
+    /// `Server::handleCommand_ClientReady` effects after the version parse:
+    /// stage-two init (emergePlayer etc.), `CSE_SetClientReady` (state →
+    /// Active), player-list init and `on_joinplayer`.
+    fn on_client_ready(&mut self, _peer_id: u16) {}
+    /// `Server::handleCommand_RequestMedia`: the client's requested media
+    /// names (de-duplicated upstream). With the empty media set every known
+    /// name is recorded and no TOCLIENT_MEDIA bunches are sent.
+    fn on_request_media(&mut self, _peer_id: u16, _names: &[String]) {}
+
     // --- diagnostics / omissions ---
     fn warn(&mut self, message: &str);
     /// Called for handlers kept as parse-only stubs in this port.
     fn unported_command(&mut self, peer_id: u16, name: &str);
+}
+
+/// `Server::handleCommand_ClientReady` (TOSERVER_CLIENT_READY, 0x43):
+/// `4×u8 version + string16 full_ver + u16 formspec_ver` (the formspec
+/// version is only present when the packet carries extra payload).
+fn handle_client_ready<E: ServerPacketHandlerEnv>(
+    env: &mut E,
+    pkt: &NetworkPacket,
+) -> PacketResult<()> {
+    let peer_id = pkt.get_peer_id();
+    let mut pkt = pkt.clone();
+    let major = pkt.get_u8()?;
+    let minor = pkt.get_u8()?;
+    let patch = pkt.get_u8()?;
+    let _reserved = pkt.get_u8()?;
+    let full_ver = String::from_utf8_lossy(&pkt.get_string16()?).into_owned();
+    let formspec_version = if pkt.has_remaining_bytes() {
+        pkt.get_u16()?
+    } else {
+        1
+    };
+    env.set_client_version_info(peer_id, major, minor, patch, &full_ver, formspec_version);
+    env.on_client_ready(peer_id);
+    Ok(())
+}
+
+/// `Server::handleCommand_RequestMedia` (TOSERVER_REQUEST_MEDIA, 0x40):
+/// `u16 numfiles + numfiles×string16 name` (de-duplicated by the env).
+fn handle_request_media<E: ServerPacketHandlerEnv>(
+    env: &mut E,
+    pkt: &NetworkPacket,
+) -> PacketResult<()> {
+    let peer_id = pkt.get_peer_id();
+    let mut pkt = pkt.clone();
+    let numfiles = pkt.get_u16()?;
+    let mut names = Vec::with_capacity(numfiles as usize);
+    for _ in 0..numfiles {
+        names.push(String::from_utf8_lossy(&pkt.get_string16()?).into_owned());
+    }
+    env.on_request_media(peer_id, &names);
+    Ok(())
 }
 
 /* Dispatch (Server::ProcessData + Server::handleCommand) */
@@ -930,6 +1000,8 @@ fn dispatch_handler<E: ServerPacketHandlerEnv>(
         ToServerHandler::FirstSrp => handle_first_srp(env, pkt),
         ToServerHandler::SrpBytesA => handle_srp_bytes_a(env, pkt),
         ToServerHandler::SrpBytesM => handle_srp_bytes_m(env, pkt),
+        ToServerHandler::ClientReady => handle_client_ready(env, pkt),
+        ToServerHandler::RequestMedia => handle_request_media(env, pkt),
         ToServerHandler::Unported(name) => {
             env.unported_command(pkt.get_peer_id(), name);
             Ok(())
@@ -2117,6 +2189,7 @@ mod tests {
                 dead: false,
                 immortal: false,
                 attached: false,
+                base_position: V3f::new(0.0, 0.0, 0.0),
                 eye_position: V3f::new(0.0, 0.0, 0.0),
                 last_good_position: V3f::new(0.0, 0.0, 0.0),
                 hp: 20,
@@ -2164,6 +2237,8 @@ mod tests {
         NodeDig(V3s16, u16),
         NoCheatDigStart(V3s16),
         SetWield(u16),
+        MediaNames(Vec<String>),
+        ClientReady(u8, u8, u8, String, u16),
         Chat(String),
         ChatMsg(u16, u8, String),
         ItemDef,
@@ -2311,6 +2386,26 @@ mod tests {
         }
         fn set_wield_index(&mut self, _peer_id: u16, index: u16) {
             self.rec.push(Rec::SetWield(index));
+        }
+        fn set_client_version_info(
+            &mut self,
+            _peer_id: u16,
+            major: u8,
+            minor: u8,
+            patch: u8,
+            full_ver: &str,
+            formspec_version: u16,
+        ) {
+            self.rec.push(Rec::ClientReady(
+                major,
+                minor,
+                patch,
+                full_ver.to_string(),
+                formspec_version,
+            ));
+        }
+        fn on_request_media(&mut self, _peer_id: u16, names: &[String]) {
+            self.rec.push(Rec::MediaNames(names.to_vec()));
         }
         fn check_priv(&self, _name: &str, priv_name: &str) -> bool {
             priv_name != "interact" || self.cfg.interact_priv
@@ -3226,8 +3321,21 @@ mod tests {
             ser_ver: 29,
             ..Default::default()
         });
-        dispatch(&mut env, &[0x00, 0x40]).unwrap();
-        assert!(env.rec.contains(&Rec::Unported("TOSERVER_REQUEST_MEDIA".to_string())));
+        // 0x40 is a real handler now: the names are delivered to the env.
+        let mut b = vec![0x00, 0x40, 0x00, 0x01, 0x00, 0x01, b'x'];
+        dispatch(&mut env, &b).unwrap();
+        assert!(env
+            .rec
+            .contains(&Rec::MediaNames(vec!["x".to_string()])));
+        // TOSERVER_CLIENT_READY (0x43) is a real handler too.
+        let mut b = vec![0x00, 0x43, 5, 7, 0, 0];
+        b.extend_from_slice(&[0x00, 0x05]);
+        b.extend_from_slice(b"5.7.0");
+        b.extend_from_slice(&[0x00, 0x03]);
+        dispatch(&mut env, &b).unwrap();
+        assert!(env
+            .rec
+            .contains(&Rec::ClientReady(5, 7, 0, "5.7.0".to_string(), 3)));
     }
 
     #[test]

@@ -1733,14 +1733,15 @@ impl NodeDefManager {
             // strict version incompatibilities
             let mut wrapper_os = Writer::new();
             f.serialize(&mut wrapper_os, protocol_version);
-            os2.write_string16(&String::from_utf8_lossy(&wrapper_os.buf));
+            // Binary-safe wrapper (the payload may contain arbitrary bytes).
+            os2.write_string16_bytes(&wrapper_os.buf);
 
             // must not overflow
             assert!(count != u16::MAX, "overflow");
             count += 1;
         }
         os.write_u16(count);
-        os.write_string32(&String::from_utf8_lossy(&os2.buf));
+        os.write_string32_bytes(&os2.buf);
     }
 
     /// Restores the manager from a serialized stream.
@@ -1755,14 +1756,15 @@ impl NodeDefManager {
         }
 
         let count = is.read_u16()?;
-        let inner = is.read_string32()?;
-        let mut is2 = Reader::new(inner.as_bytes());
+        // Binary-safe: the blob may contain arbitrary bytes.
+        let inner = is.read_string32_bytes()?;
+        let mut is2 = Reader::new(&inner);
         for _ in 0..count {
             let i = is2.read_u16()?;
 
             // Read it from the string wrapper
-            let wrapper = is2.read_string16()?;
-            let mut wrapper_is = Reader::new(wrapper.as_bytes());
+            let wrapper = is2.read_string16_bytes()?;
+            let mut wrapper_is = Reader::new(&wrapper);
             let mut new_f = ContentFeatures::new();
             new_f.de_serialize(&mut wrapper_is, protocol_version)?;
 

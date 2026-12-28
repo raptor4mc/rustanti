@@ -939,6 +939,7 @@ impl ServerPacketHandlerEnv for PlayerServer {
             dead: sao.data.hp == 0,
             immortal: false,
             attached: false,
+            base_position: mv3(sao.data.base_position),
             eye_position: mv3(sao.data.base_position),
             last_good_position: mv3(sao.data.base_position),
             hp: sao.data.hp as i32,

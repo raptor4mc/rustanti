@@ -78,6 +78,12 @@ impl Writer {
 		self.raw(bytes);
 	}
 
+	/// serializeString32 over raw bytes.
+	pub fn string32_bytes(&mut self, bytes: &[u8]) {
+		self.u32(bytes.len() as u32);
+		self.raw(bytes);
+	}
+
 	/// serializeString16: u16 length + raw bytes.
 	pub fn string16(&mut self, s: &str) {
 		let bytes = s.as_bytes();
@@ -159,6 +165,11 @@ impl<'a> Reader<'a> {
 
 	pub fn string16_bytes(&mut self) -> Result<Vec<u8>> {
 		let len = self.u16()? as usize;
+		Ok(self.take(len)?.to_vec())
+	}
+
+	pub fn string32_bytes(&mut self) -> Result<Vec<u8>> {
+		let len = self.u32()? as usize;
 		Ok(self.take(len)?.to_vec())
 	}
 

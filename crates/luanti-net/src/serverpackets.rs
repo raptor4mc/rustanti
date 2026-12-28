@@ -55,6 +55,9 @@ pub enum ToClientCommand {
     RemoveNode = 0x22,
     Inventory = 0x27,
     MovePlayer = 0x34,
+    NodeDef = 0x3a,
+    AnnounceMedia = 0x3c,
+    ItemDef = 0x3d,
     SrpBytesSB = 0x60,
 }
 
@@ -738,6 +741,143 @@ impl ToServerInit2 {
     }
 }
 
+/// `TOCLIENT_ITEMDEF` (0x3d) and `TOCLIENT_NODEDEF` (0x3a): one long string
+/// holding the zlib- (proto < 48) or zstd-compressed (proto >= 48) serialized
+/// definition manager blob (`Server::SendItemDef` / `Server::SendNodeDef`).
+/// The inner blob itself is produced by luanti-map's `ItemDefManager` /
+/// `NodeDefManager` serializers (big-endian primitives, upstream
+/// util/serialize.h).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToClientDefBlob {
+    pub command: u16,
+    /// compressed definition-manager blob
+    pub defs: Vec<u8>,
+}
+
+impl ToClientDefBlob {
+    pub fn item_def(defs: Vec<u8>) -> Self {
+        ToClientDefBlob {
+            command: ToClientCommand::ItemDef as u16,
+            defs,
+        }
+    }
+
+    pub fn node_def(defs: Vec<u8>) -> Self {
+        ToClientDefBlob {
+            command: ToClientCommand::NodeDef as u16,
+            defs,
+        }
+    }
+
+    pub fn serialize(&self) -> PacketResult<Vec<u8>> {
+        let mut pkt = NetworkPacket::new(self.command);
+        pkt.put_long_string(&self.defs)?;
+        Ok(pkt.old_forge_packet())
+    }
+
+    pub fn deserialize(data: &[u8], command: u16) -> PacketResult<Self> {
+        let mut pkt = NetworkPacket::put_raw_packet(data, 0)?;
+        if pkt.get_command() != command {
+            return Err(PacketError(format!(
+                "unexpected command {:#06x}, expected {:#06x}",
+                pkt.get_command(),
+                command
+            )));
+        }
+        Ok(ToClientDefBlob {
+            command,
+            defs: pkt.get_long_string()?,
+        })
+    }
+}
+
+/// `serializeString16Array` (util/serialize.cpp): u16 count + that many
+/// string16s (the pre-compression media-name table).
+pub fn serialize_string16_array(names: &[String]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&(names.len() as u16).to_be_bytes());
+    for name in names {
+        out.extend_from_slice(&(name.len() as u16).to_be_bytes());
+        out.extend_from_slice(name.as_bytes());
+    }
+    out
+}
+
+/// `TOCLIENT_ANNOUNCE_MEDIA` (0x3c), protocol >= 48 form: one long string
+/// holding the zstd-compressed `serializeString16Array` name table, then one
+/// raw 20-byte sha1 digest per announced file, then the remote-media server
+/// string (`Server::sendMediaAnnouncement`). With the empty media set the
+/// table is a bare u16 count of 0 and no digests follow.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToClientAnnounceMedia {
+    /// compressed string16-array of media names
+    pub names_blob: Vec<u8>,
+    /// one raw sha1 digest (20 bytes) per announced file
+    pub sha1_digests: Vec<Vec<u8>>,
+    pub remote_servers: Vec<u8>,
+}
+
+impl ToClientAnnounceMedia {
+    pub const COMMAND: u16 = ToClientCommand::AnnounceMedia as u16;
+
+    pub fn serialize(&self) -> PacketResult<Vec<u8>> {
+        let mut pkt = NetworkPacket::new(Self::COMMAND);
+        pkt.put_long_string(&self.names_blob)?;
+        for sha1 in &self.sha1_digests {
+            pkt.put_raw_string(sha1);
+        }
+        pkt.put_string16(&self.remote_servers)?;
+        Ok(pkt.old_forge_packet())
+    }
+
+    /// Protocol < 48 form: `u16 count` then per file `string16 name` +
+    /// `string16 base64(sha1)`, then the remote-media string.
+    pub fn serialize_legacy(&self, names: &[(&str, &str)]) -> PacketResult<Vec<u8>> {
+        let mut pkt = NetworkPacket::new(Self::COMMAND);
+        pkt.put_u16(names.len() as u16);
+        for (name, sha1_b64) in names {
+            pkt.put_string16(name.as_bytes())?;
+            pkt.put_string16(sha1_b64.as_bytes())?;
+        }
+        pkt.put_string16(&self.remote_servers)?;
+        Ok(pkt.old_forge_packet())
+    }
+
+    pub fn deserialize(data: &[u8]) -> PacketResult<Self> {
+        let mut pkt = NetworkPacket::put_raw_packet(data, 0)?;
+        let names_blob = pkt.get_long_string()?;
+        // The digest count is implicit: everything between the name blob and
+        // the trailing remote-media string16 is raw 20-byte digests.
+        let mut remaining = (pkt.get_size() - pkt.get_offset()) as usize;
+        if remaining < 2 {
+            return Err(PacketError("announce media truncated".into()));
+        }
+        // The remote-media string16 sits at the end; scan it off the raw tail.
+        let end = data.len();
+        let remote_len =
+            u16::from_be_bytes([data[end - 2], data[end - 1]]) as usize;
+        if remaining < 2 + remote_len {
+            return Err(PacketError("announce media truncated".into()));
+        }
+        remaining -= 2 + remote_len;
+        if remaining % 20 != 0 {
+            return Err(PacketError(
+                "announce media: trailing bytes are not whole sha1 digests".into(),
+            ));
+        }
+        let mut sha1_digests = Vec::new();
+        for _ in 0..remaining / 20 {
+            sha1_digests.push(pkt.get_raw_string(20)?);
+        }
+        let remote_servers = pkt.get_string16()?;
+        Ok(ToClientAnnounceMedia {
+            names_blob,
+            sha1_digests,
+            remote_servers,
+        })
+    }
+}
+
 /// Convenience helpers around string16/long strings for external users.
 pub fn serialize_string16_bytes(plain: &[u8]) -> PacketResult<Vec<u8>> {
     Ok(serialize_string16(plain)?)
@@ -753,6 +893,81 @@ pub use luanti_util::serialize::deserialize_string16 as deserialize_string16_byt
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_def_blob_itemdef_bytes() {
+        // cmd 0x003d BE | u32 BE length 3 | compressed blob 01 02 03
+        let pkt = ToClientDefBlob::item_def(vec![0x01, 0x02, 0x03])
+            .serialize()
+            .unwrap();
+        assert_eq!(
+            pkt,
+            vec![0x00, 0x3d, 0x00, 0x00, 0x00, 0x03, 0x01, 0x02, 0x03]
+        );
+        let back = ToClientDefBlob::deserialize(&pkt, ToClientCommand::ItemDef as u16)
+            .unwrap();
+        assert_eq!(back.defs, vec![0x01, 0x02, 0x03]);
+    }
+
+    #[test]
+    fn test_def_blob_nodedef_bytes() {
+        // cmd 0x003a BE | u32 BE length 0 (empty blob)
+        let pkt = ToClientDefBlob::node_def(Vec::new()).serialize().unwrap();
+        assert_eq!(pkt, vec![0x00, 0x3a, 0x00, 0x00, 0x00, 0x00]);
+    }
+
+    #[test]
+    fn test_string16_array_bytes() {
+        let table = serialize_string16_array(&["a.png".to_string()]);
+        assert_eq!(table, vec![0x00, 0x01, 0x00, 0x05, b'a', b'.', b'p', b'n', b'g']);
+        // empty media set: a bare u16 zero
+        assert_eq!(serialize_string16_array(&[]), vec![0x00, 0x00]);
+    }
+
+    #[test]
+    fn test_announce_media_bytes() {
+        let pkt = ToClientAnnounceMedia {
+            // pretend-compressed table: u16 count 1 + string16 "a.png"
+            names_blob: serialize_string16_array(&["a.png".to_string()]),
+            sha1_digests: vec![vec![0x11; 20]],
+            remote_servers: b"".to_vec(),
+        }
+        .serialize()
+        .unwrap();
+        // cmd | u32 len 9 | table | 20 raw digest bytes | string16 ""
+        assert_eq!(pkt[0..2], [0x00, 0x3c]);
+        assert_eq!(&pkt[2..6], &[0x00, 0x00, 0x00, 0x09]);
+        assert_eq!(&pkt[6..15], &[0x00, 0x01, 0x00, 0x05, b'a', b'.', b'p', b'n', b'g']);
+        assert_eq!(&pkt[15..35], &[0x11u8; 20]);
+        assert_eq!(&pkt[35..], &[0x00, 0x00]);
+        let back = ToClientAnnounceMedia::deserialize(&pkt).unwrap();
+        assert_eq!(back.sha1_digests.len(), 1);
+        assert_eq!(back.remote_servers, b"");
+    }
+
+    #[test]
+    fn test_announce_media_legacy_bytes() {
+        let pkt = ToClientAnnounceMedia {
+            names_blob: Vec::new(),
+            sha1_digests: Vec::new(),
+            remote_servers: b"http://example.com".to_vec(),
+        }
+        .serialize_legacy(&[("a.png", "QUJD")])
+        .unwrap();
+        // cmd | u16 count 1 | "a.png" | "QUJD" | string16 remote
+        assert_eq!(
+            pkt,
+            [
+                &[
+                    0x00, 0x3c, 0x00, 0x01, 0x00, 0x05, b'a', b'.', b'p', b'n', b'g',
+                    0x00, 0x04, b'Q', b'U', b'J', b'D',
+                ][..],
+                &[0x00, 0x12],
+                b"http://example.com",
+            ]
+            .concat()
+        );
+    }
 
     #[test]
     fn test_hello_roundtrip_bytes() {

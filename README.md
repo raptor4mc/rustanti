@@ -62,12 +62,16 @@ AuthAccept, Init2/definitions state machine, TOSERVER_PLAYERPOS, chat send
 (wire-parse + routing), shutdown announcements.
 
 Still NOT reachable by a real client (documented omissions, parse-level only):
-TOCLIENT_ITEM_DEF/NODE_DEF/ANNOUNCE_MEDIA/MOVE/TIME_OF_DAY/CSM_RESTRICTION_FLAGS
-bodies (recorded, not serialized), TOCLIENT_BLOCK_DATA streaming (no emerge
-queue/block send queue — emerge requests record unported), TOSERVER_CLIENT_READY
-side effects beyond the state event, chat commands, inventory wire sync/actions,
-node punch/dig Lua callbacks, bans, movement anticheat, mod channels. Without
-ITEM_DEF/NODE_DEF/ADD_NODE the client cannot reach a playable world yet.
+TOCLIENT_MOVE/TIME_OF_DAY/CSM_RESTRICTION_FLAGS bodies (recorded, not
+serialized), TOCLIENT_BLOCK_DATA streaming (no emerge queue/block send queue —
+emerge requests record unported), chat commands, inventory wire sync/actions,
+bans, movement anticheat, mod channels. Ported in wave 8a (byte-exact):
+TOCLIENT_ITEM_DEF/NODE_DEF bodies (manager serialize blob, zlib < 48 / zstd
+>= 48, version quirks pv<=43 place_param2 + pv<51 image animation +
+WearBarParams), TOCLIENT_ANNOUNCE_MEDIA (empty media set, correct
+index/sha1/remote-media framing), TOSERVER_CLIENT_READY (real handler:
+version info, state → Active, player-list init) and TOSERVER_REQUEST_MEDIA
+(empty-media unknown-name recording).
 
 ## Quirk catalog (must preserve)
 

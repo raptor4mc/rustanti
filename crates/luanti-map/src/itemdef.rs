@@ -866,3 +866,255 @@ fn unreachable_itemdef() -> &'static ItemDefinition {
 pub fn item_def_groups(def: &ItemDefinition, group: &str) -> i32 {
 	itemgroup_get(&def.groups, group)
 }
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+	use super::*;
+
+	/// Hand-built expected buffer for a default `ItemDefinition` (v6 wire
+	/// format) at protocol 51: 116 bytes. Byte order is big-endian
+	/// (util/serialize.h `htobe16`/`htobe32`), like every upstream
+	/// `writeU16`/`writeU32`/`writeF32`.
+	const EXPECTED_PV51: [u8; 116] = [
+		0x06, // version 6
+		0x00, // type ITEM_NONE
+		0x00, 0x00, // name ""
+		0x00, 0x00, // description ""
+		// inventory_image (pv>=51: string16 + animation byte)
+		0x00, 0x00, // image ""
+		0x00, // animation type TAT_NONE
+		// wield_image
+		0x00, 0x00,
+		0x00,
+		// wield_scale v3f (1, 1, 1)
+		0x3f, 0x80, 0x00, 0x00, 0x3f, 0x80, 0x00, 0x00, 0x3f, 0x80, 0x00, 0x00,
+		0x00, 0x63, // stack_max 99
+		0x00, // usable
+		0x00, // liquids_pointable
+		0x00, 0x00, // tool_capabilities string16 ""
+		0x00, 0x00, // groups count 0
+		0x00, 0x00, // node_placement_prediction ""
+		// sound_place: name + gain 1.0 + pitch 1.0 + fade 0.0
+		0x00, 0x00, 0x3f, 0x80, 0x00, 0x00, 0x3f, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		// sound_place_failed
+		0x00, 0x00, 0x3f, 0x80, 0x00, 0x00, 0x3f, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		0xbf, 0x80, 0x00, 0x00, // range -1.0
+		0x00, 0x00, // palette_image ""
+		0xff, 0xff, 0xff, 0xff, // color ARGB8 white
+		// inventory_overlay (pv>=51)
+		0x00, 0x00, 0x00,
+		// wield_overlay (pv>=51)
+		0x00, 0x00, 0x00,
+		0x00, 0x00, // short_description ""
+		// sound_use
+		0x00, 0x00, 0x3f, 0x80, 0x00, 0x00, 0x3f, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		// sound_use_air
+		0x00, 0x00, 0x3f, 0x80, 0x00, 0x00, 0x3f, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		0x00, // place_param2 present flag (absent)
+		0x00, // wallmounted_rotate_vertical
+		0x02, 0x02, 0x02, // touch_interaction: 3× TOUCH_INTERACTION_MODE_USER
+		0x00, 0x00, // pointabilities string16 ""
+		0x00, // wear_bar_params absent
+	];
+
+	/// Protocol 43 variant: image defs lose the animation byte (4×) and the
+	/// legacy `place_param2` u8 is appended after `short_description` — 113
+	/// bytes (asserted field-wise in `item_definition_pv43_quirks`).
+
+	#[test]
+	fn item_definition_default_serializes_pv51_byte_exact() {
+		let def = ItemDefinition::new();
+		let mut os = Writer::new();
+		def.serialize(&mut os, 51);
+		assert_eq!(os.len(), 116);
+		assert_eq!(os.as_slice(), EXPECTED_PV51.as_slice());
+	}
+
+	#[test]
+	fn item_definition_default_roundtrips_pv51() {
+		let mut def = ItemDefinition::new();
+		def.name = "test:item".into();
+		def.description = "A test".into();
+		def.place_param2 = Some(3);
+		def.wallmounted_rotate_vertical = true;
+		let mut os = Writer::new();
+		def.serialize(&mut os, 51);
+		let mut rd = Reader::new(os.as_slice());
+		let mut out = ItemDefinition::new();
+		out.de_serialize(&mut rd, 51).unwrap();
+		assert_eq!(def, out);
+		assert!(rd.is_eof());
+	}
+
+	#[test]
+	fn item_definition_pv43_quirks() {
+		let def = ItemDefinition::new();
+		let mut os = Writer::new();
+		def.serialize(&mut os, 43);
+		assert_eq!(os.len(), 113, "pv43: no 4 animation bytes, +1 legacy place_param2");
+		// pv<51: image defs are a bare string16 (animation omitted):
+		// inventory_image + wield_image + the two overlays, all ""
+		assert_eq!(&os.as_slice()[5..9], &[0x00, 0x00, 0x00, 0x00]);
+		assert_eq!(&os.as_slice()[72..76], &[0x00, 0x00, 0x00, 0x00]);
+		// legacy place_param2 byte present (0) right after short_description
+		assert_eq!(os.as_slice()[76], 0x00);
+		// and the >=43 present-flag still follows the sounds
+		assert_eq!(os.as_slice()[105], 0x00);
+		// touch_interaction + pointabilities + wear-bar tail
+		assert_eq!(&os.as_slice()[107..113], &[0x02, 0x02, 0x02, 0x00, 0x00, 0x00]);
+	}
+
+	#[test]
+	fn item_definition_pv43_animation_omitted_and_first_frame_extracted() {
+		let mut def = ItemDefinition::new();
+		def.inventory_image.name = "default_stone.png".into();
+		def.inventory_image.animation.type_ = TileAnimationType::Sheet2D;
+		def.inventory_image.animation.sheet_2d = Some((4, 2, 0.5));
+		let mut os = Writer::new();
+		def.serialize(&mut os, 43);
+		let mut rd = Reader::new(os.as_slice());
+		let _ = rd.u8().unwrap();
+		let _ = rd.u8().unwrap();
+		let _ = rd.string16().unwrap(); // name
+		let _ = rd.string16().unwrap(); // description
+		let inv = rd.string16().unwrap();
+		assert_eq!(
+			inv, "default_stone.png^[sheet:4x2:0,0",
+			"pv<51 sends the first frame"
+		);
+	}
+
+	#[test]
+	fn item_definition_pv51_sends_animation() {
+		let mut def = ItemDefinition::new();
+		def.inventory_image.name = "default_stone.png^[verticalframe:4:2".into();
+		def.inventory_image.animation.type_ = TileAnimationType::Sheet2D;
+		def.inventory_image.animation.sheet_2d = Some((4, 2, 0.5));
+		let mut os = Writer::new();
+		def.serialize(&mut os, 51);
+		let mut rd = Reader::new(os.as_slice());
+		let _ = rd.u8().unwrap();
+		let _ = rd.u8().unwrap();
+		let _ = rd.string16().unwrap(); // ItemDefinition::name
+		let _ = rd.string16().unwrap(); // description
+		let inv = rd.string16().unwrap();
+		assert_eq!(inv, "default_stone.png^[verticalframe:4:2");
+		assert_eq!(rd.u8().unwrap(), 2, "TAT_SHEET_2D");
+		assert_eq!(rd.u8().unwrap(), 4);
+		assert_eq!(rd.u8().unwrap(), 2);
+		assert_eq!(rd.f32().unwrap(), 0.5);
+	}
+
+	#[test]
+	fn item_def_manager_serialize_buffer_exact() {
+		let mut mgr = ItemDefManager::new();
+		let mut def = ItemDefinition::new();
+		def.name = "default:pick_stone".into();
+		mgr.register_item(&def);
+		mgr.register_alias("a", "b");
+		let mut os = Writer::new();
+		mgr.serialize(&mut os, 51);
+		let buf = os.as_slice();
+		// Structural byte-exact framing: version 0, count 5 (the four builtin
+		// defs registered by ItemDefManager::new + ours), each def wrapped in
+		// a string16, then the alias list "a" -> "b".
+		assert_eq!(buf[0], 0x00, "manager version");
+		assert_eq!(&buf[1..3], &[0x00, 0x05], "count");
+		let mut rd = Reader::new(&buf[3..]);
+		let mut wraps: Vec<Vec<u8>> = Vec::new();
+		for _ in 0..5 {
+			wraps.push(rd.string16_bytes().unwrap());
+		}
+		assert_eq!(rd.u16().unwrap(), 1, "alias count");
+		assert_eq!(
+			&rd.take(rd.remaining()).unwrap(),
+			&[0x00, 0x01, b'a', 0x00, 0x01, b'b'],
+			"alias list bytes"
+		);
+		// The registered def's wrapper is byte-exact against the def's own
+		// serialization (proven byte-exact above at 116 bytes pv51).
+		let mut def_os = Writer::new();
+		def.serialize(&mut def_os, 51);
+		assert!(wraps.contains(&def_os.as_slice().to_vec()));
+	}
+
+	#[test]
+	fn item_def_manager_roundtrip() {
+		let mut mgr = ItemDefManager::new();
+		let mut def = ItemDefinition::new();
+		def.name = "default:pick_stone".into();
+		def.type_ = ItemType::Tool;
+		mgr.register_item(&def);
+		mgr.register_alias("old:pick", "default:pick_stone");
+		let mut os = Writer::new();
+		mgr.serialize(&mut os, 51);
+		let mut rd = Reader::new(os.as_slice());
+		let mut out = ItemDefManager::new();
+		out.de_serialize(&mut rd, 51).unwrap();
+		assert_eq!(out.get("old:pick").name, "default:pick_stone");
+		assert!(out.is_known("default:pick_stone"));
+		assert_eq!(mgr.get_all(), out.get_all());
+	}
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tool_tests {
+	use super::*;
+
+	#[test]
+	fn item_definition_tool_caps_and_wear_bar_roundtrip() {
+		let mut def = ItemDefinition::new();
+		def.name = "default:pick_stone".into();
+		def.type_ = ItemType::Tool;
+		let mut tc = ToolCapabilities::default();
+		tc.full_punch_interval = 1.2;
+		tc.max_drop_level = 3;
+		tc.punch_attack_uses = 17;
+		def.tool_capabilities = Some(tc);
+		def.wear_bar_params = Some(crate::tool::WearBarParams::from_color(
+			luanti_irr::SColor::from_u32(0xFF00FF00),
+		));
+
+		let mut os = Writer::new();
+		def.serialize(&mut os, 51);
+		let mut rd = Reader::new(os.as_slice());
+		let mut out = ItemDefinition::new();
+		out.de_serialize(&mut rd, 51).unwrap();
+		let out_tc = out.tool_capabilities.expect("tool caps survive");
+		assert_eq!(
+			out_tc.full_punch_interval, def.tool_capabilities.as_ref().unwrap().full_punch_interval
+		);
+		assert_eq!(out_tc.punch_attack_uses, 17);
+		assert_eq!(out.wear_bar_params, def.wear_bar_params);
+		assert!(rd.is_eof());
+
+		// The embedded tool_capabilities string16 payload is byte-exact with
+		// tool.rs's own serialization (v5 at proto >= 38 incl. punch uses).
+		let mut direct = Writer::new();
+		def.tool_capabilities.as_ref().unwrap().serialize(&mut direct, 51);
+		let mut rd2 = Reader::new(os.as_slice());
+		let _ = rd2.u8().unwrap(); // def version
+		let _ = rd2.u8().unwrap(); // type
+		let _ = rd2.string16().unwrap(); // name
+		let _ = rd2.string16().unwrap(); // description
+		for _ in 0..2 {
+			let _ = rd2.string16().unwrap(); // inv/wield image
+			let _ = rd2.u8().unwrap(); // animation byte
+		}
+		let _ = rd2.take(12).unwrap(); // wield_scale
+		let _ = rd2.s16().unwrap();
+		let _ = rd2.u8().unwrap();
+		let _ = rd2.u8().unwrap();
+		let embedded = rd2.string16_bytes().unwrap();
+		assert_eq!(embedded, direct.as_slice());
+		assert_eq!(embedded[0], 5, "ToolCapabilities v5 at proto >= 38");
+
+		// proto 37 → ToolCapabilities v4 and no punch_attack_uses field.
+		let mut os37 = Writer::new();
+		def.serialize(&mut os37, 37);
+		let mut direct37 = Writer::new();
+		def.tool_capabilities.as_ref().unwrap().serialize(&mut direct37, 37);
+		assert_eq!(direct37.as_slice()[0], 4, "ToolCapabilities v4 at proto 37");
+		let _ = os37;
+	}
+}

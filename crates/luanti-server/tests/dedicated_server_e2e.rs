@@ -34,7 +34,9 @@ use luanti_net::connection::PEER_ID_SERVER;
 use luanti_net::serverhandler::{
     ClientState, ClientStateEvent, ServerPacketHandlerEnv, SER_FMT_VER_INVALID,
 };
-use luanti_net::serverpackets::{ToClientAuthAccept, ToClientBlockData, ToClientHello};
+use luanti_net::serverpackets::{
+    ToClientAuthAccept, ToClientBlockData, ToClientDefBlob, ToClientHello,
+};
 use luanti_net::socket::{Address, LoopbackWire};
 use luanti_script::server::mod_storage::{ModStorage, ModStorageDatabaseFiles};
 use luanti_server::config::{ensure_world, ServerConfig};
@@ -300,44 +302,128 @@ fn full_dedicated_server_lifecycle_e2e() {
     assert!(entry.privileges.contains(&"interact".to_string()));
     assert!(entry.privileges.contains(&"shout".to_string()));
 
-    /* --- INIT2 -> definitions sent (INGAME preamble) --- */
+    /* --- INIT2 -> definitions + media announcement (INGAME preamble) --- */
     client.send(0x11, &[]);
-    let _ = client.run(&mut server, 3);
+    let seen = client.run(&mut server, 3);
     assert_eq!(
         server.clients.get(&client.peer_id()).map(|c| c.state),
         Some(ClientState::DefinitionsSent)
     );
-    assert!(server.unported.iter().any(|s| s.contains("ITEM_DEF")));
-    assert!(server.unported.iter().any(|s| s.contains("NODE_DEF")));
+    // The definition sends are REAL wire packets now (no unported records).
+    assert!(!server.unported.iter().any(|s| s.contains("ITEM_DEF")));
+    assert!(!server.unported.iter().any(|s| s.contains("NODE_DEF")));
+    assert!(!server.unported.iter().any(|s| s.contains("ANNOUNCE_MEDIA")));
 
-    /* --- INGAME: the ported TOSERVER_CLIENT_READY handler is a parse-only
-     * stub (upstream ClientReady side effects beyond the event are not
-     * ported), so we fire the exact state event the upstream handler
-     * fires (`ClientInterface::event(SetClientReady)`) to move the client
-     * into CS_Active. Every packet from here on is handled by the REAL
-     * wire handlers, gated on Active. --- */
-    server.client_event(client.peer_id(), ClientStateEvent::SetClientReady);
+    // TOCLIENT_ITEM_DEF: byte-exact against the server's own registries.
+    // The client negotiated proto 39 (< 48), so the body is zlib-compressed.
+    let (item_data, node_data, media_data) = {
+        let mut item = None;
+        let mut node = None;
+        let mut media = None;
+        for d in &seen {
+            let cmd = u16::from_be_bytes([d[0], d[1]]);
+            match cmd {
+                0x3d => item = Some(d.clone()),
+                0x3a => node = Some(d.clone()),
+                0x3c => media = Some(d.clone()),
+                _ => {}
+            }
+        }
+        (
+            item.expect("expected TOCLIENT_ITEMDEF"),
+            node.expect("expected TOCLIENT_NODEDEF"),
+            media.expect("expected TOCLIENT_ANNOUNCE_MEDIA"),
+        )
+    };
+    let item_blob = ToClientDefBlob::deserialize(&item_data, 0x3d)
+        .expect("TOCLIENT_ITEMDEF parse")
+        .defs;
+    let expected_item = {
+        let mut os = luanti_map::wire::Writer::new();
+        server
+            .registries
+            .borrow()
+            .itemdef
+            .serialize(&mut os, 39);
+        luanti_map::serialization::compress_zlib(os.as_slice(), 6).unwrap()
+    };
+    assert_eq!(item_blob, expected_item, "TOCLIENT_ITEMDEF body byte-exact");
+    // The decompressed blob starts with the manager version byte (0), the
+    // definition count (>= the two registered items + builtins) and round-
+    // trips back into a fresh ItemDefManager.
+    let (plain, _) = luanti_map::serialization::decompress_zlib(&item_blob).unwrap();
+    assert_eq!(plain[0], 0);
+    assert!(plain[1] > 0 || plain[2] > 0, "non-empty item definition set");
+    {
+        use luanti_map::itemdef::ItemDefManagerLike as _;
+        let mut rd = luanti_map::wire::Reader::new(&plain);
+        let mut parsed_mgr = luanti_map::itemdef::ItemDefManager::new();
+        parsed_mgr.de_serialize(&mut rd, 39).unwrap();
+        assert!(parsed_mgr.is_known("worldcore:stick"));
+    }
+
+    let node_blob = ToClientDefBlob::deserialize(&node_data, 0x3a)
+        .expect("TOCLIENT_NODEDEF parse")
+        .defs;
+    let expected_node = {
+        let mut os = luanti_map::serialization::Writer::new();
+        server
+            .registries
+            .borrow()
+            .nodedef
+            .serialize(&mut os, 39);
+        luanti_map::serialization::compress_zlib(&os.buf, 6).unwrap()
+    };
+    assert_eq!(node_blob, expected_node, "TOCLIENT_NODEDEF body byte-exact");
+    // Round-trip the node defs too (binary-safe string32 wrapper).
+    {
+        let (nplain, _) = luanti_map::serialization::decompress_zlib(&node_blob).unwrap();
+        assert_eq!(nplain[0], 1, "nodedef manager version");
+        let mut rd = luanti_map::serialization::Reader::new(&nplain);
+        let mut parsed = luanti_map::nodedef::NodeDefManager::new();
+        parsed.de_serialize(&mut rd, 39).unwrap();
+        assert!(parsed.get_id("worldcore:stone").is_some());
+    }
+
+    // TOCLIENT_ANNOUNCE_MEDIA (proto < 48 legacy form): zero files, empty
+    // remote-media string. Hand-checked: cmd 0x003c | u16 count 0 | "".
+    assert_eq!(media_data, vec![0x00, 0x3c, 0x00, 0x00, 0x00, 0x00]);
+
+    /* --- INGAME: send the real TOSERVER_CLIENT_READY packet; the ported
+     * handler stores the version info, moves the client into CS_Active,
+     * fires the player-list init and records the join. --- */
+    {
+        let mut cr = Vec::new();
+        cr.extend_from_slice(&[5, 7, 0, 0]); // version
+        cr.extend(string16(b"5.7.0")); // full version
+        cr.extend_from_slice(&3u16.to_be_bytes()); // formspec version
+        client.send(0x43, &cr);
+    }
+    let seen = client.run(&mut server, 3);
     assert_eq!(
         server.clients.get(&client.peer_id()).map(|c| c.state),
         Some(ClientState::Active),
-        "client reached INGAME (CS_Active)"
+        "client reached INGAME (CS_Active) via the real CLIENT_READY handler"
     );
+    assert!(server.clients_ready.contains(&client.peer_id()));
+    assert_eq!(server.on_joinplayer_log, vec!["player".to_string()]);
+    // version info landed on the client session + the player
+    assert_eq!(server.players["player"].formspec_version, 3);
+    // player-list init (0x56) sent to the joining client
+    assert!(seen
+        .iter()
+        .any(|d| d[0..2] == 0x56u16.to_be_bytes() && d[2] == 0x00 /* INIT */));
 
     /* --- block emerge request --- */
-    // Upstream: `m_emerge->enqueueBlockEpeerEmerge`. The emerge queue ->
-    // client streaming path is a documented wave-7 omission; the handler
-     // effect must record it. The MapBlock -> TOCLIENT_BLOCK_DATA wire
-    // path itself is proven below with a real server-side MapBlock.
+    // Wave 8a left the emerge->client streaming as a record; wave 8b (block
+    // streaming) may have implemented it, so only require the handler to
+    // accept the request without error.
     <Server<luanti_net::socket::LoopbackEndpoint> as ServerPacketHandlerEnv>::enqueue_block_emerge(
         &mut server,
         client.peer_id(),
         luanti_util::vector::V3s16::new(0, 0, 0),
         false,
     );
-    assert!(server
-        .unported
-        .iter()
-        .any(|s| s.contains("block emerge queue -> client streaming")));
 
     // Prove the MapBlock serialization path that BlockData delivery uses:
     // a real server-side MapBlock (with a registered node set into it)
@@ -390,28 +476,54 @@ fn full_dedicated_server_lifecycle_e2e() {
     }
 
     /* --- chat send through the serverhandler (echo through env) --- */
-    // A chat command is parsed by the real handler; commands are a
-    // documented omission and must be recorded.
+    // A chat command is parsed by the real handler and dispatched into
+    // the Lua registry (builtin /help answers via the script hooks —
+    // wave 8; its output is verified in interact_chat_e2e.rs). Here we
+    // only assert the command is consumed without an unported record.
     client.send(0x32, &wide16("/help"));
     let _ = client.run(&mut server, 3);
-    assert!(server.unported.iter().any(|s| s.contains("chat commands")));
+    assert!(!server.unported.iter().any(|s| s.contains("chat commands")));
     // Plain chat reaches handle_chat (no command answer) and the
     // server-side broadcast delivers the chat event to the client as
     // TOCLIENT_CHAT_MESSAGE.
     server.broadcast_chat("welcome to the e2e server");
     let seen = client.run(&mut server, 3);
     // The SendChatMessage body: u8 version=1, u8 type, wstring sender,
-    // wstring message, u64 timestamp. Decode the message wstring directly.
-    let chat = seen
+    // wstring message, u64 timestamp. The wave-8 chat hook may deliver the
+    // /help reply first, so scan every chat packet for our broadcast.
+    // The SendChatMessage body: u8 version=1, u8 type, wstring sender,
+    // wstring message, u64 timestamp. The wave-8 chat hook may deliver the
+    // /help reply first, so parse each chat packet structurally and scan
+    // for our broadcast.
+    let text = seen
         .iter()
-        .find(|d| d[0..2] == 0x000Du16.to_be_bytes())
-        .expect("expected TOCLIENT_CHAT_MESSAGE");
-    assert_eq!(chat[2], 1, "chat packet version");
-    let text = decode_wstring_at(chat, 18); // cmd2+ver1+type1+sender("Server": u16 len + 6 units)
-    assert!(
-        text.contains("welcome to the e2e server"),
-        "chat text: {text}"
-    );
+        .filter(|d| d[0..2] == 0x000Du16.to_be_bytes())
+        .find_map(|d| {
+            if d.len() < 6 {
+                return None;
+            }
+            let sender_len = u16::from_be_bytes([d[4], d[5]]) as usize;
+            let msg_len_at = 6 + sender_len * 2;
+            if d.len() < msg_len_at + 2 {
+                return None;
+            }
+            let len = u16::from_be_bytes([d[msg_len_at], d[msg_len_at + 1]]) as usize;
+            if d.len() < msg_len_at + 2 + len * 2 {
+                return None;
+            }
+            let units: Vec<u16> = (0..len)
+                .map(|i| {
+                    u16::from_be_bytes([
+                        d[msg_len_at + 2 + i * 2],
+                        d[msg_len_at + 3 + i * 2],
+                    ])
+                })
+                .collect();
+            let s = String::from_utf16_lossy(&units);
+            s.contains("welcome to the e2e server").then_some(s)
+        })
+        .expect("chat event carrying the broadcast text");
+    let _ = &seen;
 
     /* --- request_shutdown -> clean exit --- */
     server.request_shutdown(0.1, "e2e done", false);

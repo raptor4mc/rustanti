@@ -133,6 +133,16 @@ impl<'a> Reader<'a> {
         let b = self.take(len)?;
         Ok(String::from_utf8_lossy(b).into_owned())
     }
+    /// `deSerializeString16` over raw bytes (binary payloads).
+    pub fn read_string16_bytes(&mut self) -> Result<Vec<u8>, SerializationError> {
+        let len = be::read_u16(self.take(2)?) as usize;
+        Ok(self.take(len)?.to_vec())
+    }
+    /// `deSerializeString32` over raw bytes (binary payloads).
+    pub fn read_string32_bytes(&mut self) -> Result<Vec<u8>, SerializationError> {
+        let len = be::read_u32(self.take(4)?) as usize;
+        Ok(self.take(len)?.to_vec())
+    }
 }
 
 /// Byte accumulator standing in for `std::ostream`.
@@ -218,10 +228,20 @@ impl Writer {
         self.write_u16(s.len() as u16);
         self.buf.extend_from_slice(s.as_bytes());
     }
+    /// `serializeString16` over raw bytes (binary payloads).
+    pub fn write_string16_bytes(&mut self, b: &[u8]) {
+        self.write_u16(b.len() as u16);
+        self.buf.extend_from_slice(b);
+    }
     /// `serializeString32`
     pub fn write_string32(&mut self, s: &str) {
         self.write_u32(s.len() as u32);
         self.buf.extend_from_slice(s.as_bytes());
+    }
+    /// `serializeString32` over raw bytes (binary payloads).
+    pub fn write_string32_bytes(&mut self, b: &[u8]) {
+        self.write_u32(b.len() as u32);
+        self.buf.extend_from_slice(b);
     }
     /// Embed another writer's output verbatim (`os << os2.str()`).
     pub fn embed(&mut self, other: &Writer) {
