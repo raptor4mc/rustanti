@@ -506,6 +506,21 @@ impl RenderBackend for VulkanBackend {
     fn present(&mut self) -> Result<(), RenderError> {
         Err(RenderError::BackendUnavailable("device path (no GPU on this machine)".into()))
     }
+
+    fn bind_geometry(
+        &mut self,
+        _vertex: BufferHandle,
+        _index: BufferHandle,
+    ) -> Result<(), RenderError> {
+        // Real device execution lives in `headless_vulkan` (see module
+        // docs); the general VulkanBackend resource path stays an honest
+        // Result failure until the full device slice lands.
+        Err(RenderError::BackendUnavailable("device path (headless_vulkan covers execution)".into()))
+    }
+
+    fn read_pixels(&mut self, _texture: TextureHandle) -> Result<Vec<u8>, RenderError> {
+        Err(RenderError::BackendUnavailable("device path (headless_vulkan covers execution)".into()))
+    }
 }
 
 #[cfg(test)]

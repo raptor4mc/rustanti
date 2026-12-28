@@ -22,6 +22,8 @@ pub enum RecordedCall {
     EndPass,
     BindPipeline { index: u64 },
     DrawIndexed { index_count: u32, instance_count: u32, push_bytes: usize },
+    BindGeometry { vertex: u64, index: u64 },
+    ReadPixels { texture: u64 },
     Present,
 }
 
@@ -179,6 +181,31 @@ impl RenderBackend for RecordingBackend {
             instance_count,
             push_bytes: push_constants.len(),
         })
+    }
+
+    fn bind_geometry(
+        &mut self,
+        vertex: BufferHandle,
+        index: BufferHandle,
+    ) -> Result<(), RenderError> {
+        if !self.in_pass {
+            return Err(RenderError::Other("bind_geometry outside a pass".into()));
+        }
+        self.record(RecordedCall::BindGeometry {
+            vertex: vertex.0,
+            index: index.0,
+        })
+    }
+
+    fn read_pixels(&mut self, texture: TextureHandle) -> Result<Vec<u8>, RenderError> {
+        if self.in_pass {
+            return Err(RenderError::Other("read_pixels inside a pass".into()));
+        }
+        if self.issued_textures.iter().all(|t| *t != texture) {
+            return Err(RenderError::InvalidHandle("texture"));
+        }
+        self.record(RecordedCall::ReadPixels { texture: texture.0 })?;
+        Ok(Vec::new())
     }
 
     fn present(&mut self) -> Result<(), RenderError> {

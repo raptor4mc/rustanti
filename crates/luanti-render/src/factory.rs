@@ -66,7 +66,7 @@ pub fn real_constructors() -> (
     let vulkan: BackendConstructor<'static> = if cfg!(feature = "vulkan") {
         #[cfg(feature = "vulkan")]
         {
-            #[cfg(all(test, feature = "vulkan"))]
+            #[cfg(test)]
             {
                 Box::new(|| {
                     crate::vulkan::VulkanBackend::with_loader(crate::vulkan::failing_loader())
@@ -75,12 +75,18 @@ pub fn real_constructors() -> (
             }
             #[cfg(not(test))]
             {
-                // Production needs a loader from the windowing slice; until
-                // that slice lands the honest answer is unavailable.
-                Box::new(|| {
-                    Err(RenderError::unavailable(
-                        "vulkan loader arrives with the windowing slice",
-                    ))
+                // Real device path: probe the actual loader + device
+                // (llvmpipe on CPU machines). A working device is reported
+                // as BackendUnavailable for now because the general
+                // VulkanBackend resource path is not wired yet — that
+                // triggers the documented runtime fallback to OpenGL,
+                // while `headless_vulkan` covers real execution tests.
+                Box::new(|| match crate::headless_vulkan::HeadlessDevice::open() {
+                    Ok(dev) => Err(RenderError::BackendUnavailable(format!(
+                        "vulkan device present ({}, vulkan {}.{}), full VulkanBackend device path pending",
+                        dev.device_name, dev.api_version.0, dev.api_version.1
+                    ))),
+                    Err(e) => Err(e),
                 })
             }
         }
@@ -95,10 +101,9 @@ pub fn real_constructors() -> (
     let opengl: BackendConstructor<'static> = if cfg!(feature = "opengl") {
         #[cfg(feature = "opengl")]
         {
-            Box::new(|| {
-                Err(RenderError::unavailable(
-                    "opengl loader arrives with the windowing slice",
-                ))
+            Box::new(|| match crate::opengl::OpenGLBackend::with_egl_headless() {
+                Ok(b) => Ok(Box::new(b) as Box<dyn RenderBackend>),
+                Err(e) => Err(e),
             })
         }
         #[cfg(not(feature = "opengl"))]

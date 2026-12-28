@@ -26,6 +26,10 @@
 
 pub mod backend;
 pub mod factory;
+#[cfg(feature = "vulkan")]
+pub mod headless_vulkan;
+#[cfg(feature = "opengl")]
+pub mod egl;
 #[cfg(feature = "opengl")]
 pub mod opengl;
 pub mod spirv;

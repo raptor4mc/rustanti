@@ -122,10 +122,17 @@ pub fn uniform_block_bytes(frame_data_members: usize) -> u64 {
 pub struct OpenGLBackend {
     context: Option<glow::Context>,
     capabilities: Capabilities,
-    textures: Vec<(glow::Texture, Option<glow::Framebuffer>)>,
+    textures: Vec<(glow::Texture, Option<glow::Framebuffer>, u32, u32)>,
     buffers: Vec<glow::Buffer>,
     pipelines: Vec<glow::Program>,
     frame_ubo: Option<glow::Buffer>,
+    /// Core-profile contexts require a bound VAO for any draw; we own one
+    /// default array object for all geometry (attribs come from shaders
+    /// via gl_VertexID-style inputs when there is no vertex data).
+    default_vao: Option<glow::VertexArray>,
+    /// Raw EGL display/context handles when built via `with_egl_headless`,
+    /// terminated on Drop.
+    egl: Option<(usize, usize)>,
     in_pass: bool,
     bound_pipeline: Option<PipelineHandle>,
 }
@@ -146,6 +153,18 @@ impl OpenGLBackend {
                 "GL version {major}.{minor} < 3.3 core"
             )));
         }
+        let mut vao = None;
+        unsafe {
+            // glow 3.3 core: create + bind a default VAO. On a context
+            // without VAOs (GLES/webgl) this is skipped — those exist only
+            // if the loader lies about the version, which we reject above.
+            if !context.version().is_embedded && context.version().major >= 3 {
+                if let Ok(v) = context.create_vertex_array() {
+                    context.bind_vertex_array(Some(v));
+                    vao = Some(v);
+                }
+            }
+        }
         Ok(OpenGLBackend {
             context: Some(context),
             capabilities: Capabilities {
@@ -163,9 +182,33 @@ impl OpenGLBackend {
             buffers: Vec::new(),
             pipelines: Vec::new(),
             frame_ubo: None,
+            default_vao: vao,
+            egl: None,
             in_pass: false,
             bound_pipeline: None,
         })
+    }
+
+    /// Headless construction: EGL surfaceless context (Mesa + llvmpipe),
+    /// no window at all. The EGL display lives as long as the backend;
+    /// Drop terminates it. Returns the backend plus the platform string
+    /// it reported, for logs.
+    pub fn with_egl_headless() -> Result<Self, RenderError> {
+        let headless = crate::egl::EglHeadless::create(3, 3)?;
+        let (display, context) = (headless.display_handle(), headless.context_handle());
+        let loader = headless.glow_loader();
+        let mut backend = match Self::with_loader(loader) {
+            Ok(b) => b,
+            Err(e) => {
+                drop(headless);
+                return Err(e);
+            }
+        };
+        // Raw handles stored so Drop can terminate the display (the guard
+        // is forgotten — ownership moved into `backend.egl`).
+        backend.egl = Some((display, context));
+        std::mem::forget(headless);
+        Ok(backend)
     }
 
     fn require_context(&self) -> Result<&glow::Context, RenderError> {
@@ -195,7 +238,7 @@ impl Drop for OpenGLBackend {
     fn drop(&mut self) {
         if let Some(ctx) = &self.context {
             unsafe {
-                for (tex, fbo) in self.textures.drain(..) {
+                for (tex, fbo, _w, _h) in self.textures.drain(..) {
                     if let Some(fbo) = fbo {
                         ctx.delete_framebuffer(fbo);
                     }
@@ -210,7 +253,16 @@ impl Drop for OpenGLBackend {
                 if let Some(ubo) = self.frame_ubo.take() {
                     ctx.delete_buffer(ubo);
                 }
+                if let Some(vao) = self.default_vao.take() {
+                    ctx.bind_vertex_array(None);
+                    ctx.delete_vertex_array(vao);
+                }
             }
+        }
+        if let Some((display, context)) = self.egl.take() {
+            // SAFETY: handles were taken from the live EglHeadless whose
+            // guard was forgotten when ownership moved here.
+            unsafe { crate::egl::EglHeadless::shutdown(display, context) };
         }
     }
 }
@@ -254,12 +306,16 @@ impl RenderBackend for OpenGLBackend {
                 } else {
                     glow::COLOR_ATTACHMENT0
                 };
+                // Must be bound before attaching the texture (the original
+                // path attached into whatever was bound → incomplete FBO).
+                ctx.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
                 ctx.framebuffer_texture_2d(glow::FRAMEBUFFER, attachment, glow::TEXTURE_2D, Some(tex), 0);
+                ctx.bind_framebuffer(glow::FRAMEBUFFER, None);
                 Some(fbo)
             } else {
                 None
             };
-            self.textures.push((tex, fbo));
+            self.textures.push((tex, fbo, desc.width, desc.height));
             Ok(TextureHandle((self.textures.len() - 1) as u64))
         }
     }
@@ -348,7 +404,7 @@ impl RenderBackend for OpenGLBackend {
         if self.in_pass {
             return Err(RenderError::Other("begin_pass inside a pass".into()));
         }
-        let Some((tex, fbo)) = self.textures.get(pass.color.0 as usize) else {
+        let Some((tex, fbo, _w, _h)) = self.textures.get(pass.color.0 as usize) else {
             return Err(RenderError::InvalidHandle("texture"));
         };
         let Some(fbo) = fbo else {
@@ -435,6 +491,82 @@ impl RenderBackend for OpenGLBackend {
         let ctx = self.require_context()?;
         unsafe { ctx.flush() };
         Ok(())
+    }
+
+    fn bind_geometry(
+        &mut self,
+        vertex: BufferHandle,
+        index: BufferHandle,
+    ) -> Result<(), RenderError> {
+        let ctx = self.require_context()?;
+        if !self.in_pass {
+            return Err(RenderError::Other("bind_geometry outside a pass".into()));
+        }
+        let vok = (vertex.0 as usize) < self.buffers.len();
+        let iok = (index.0 as usize) < self.buffers.len();
+        if !vok || !iok {
+            return Err(RenderError::InvalidHandle("buffer"));
+        }
+        let vbuf = self.buffers[vertex.0 as usize];
+        let ibuf = self.buffers[index.0 as usize];
+        unsafe {
+            ctx.bind_buffer(glow::ARRAY_BUFFER, Some(vbuf));
+            ctx.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ibuf));
+        }
+        Ok(())
+    }
+
+    fn read_pixels(&mut self, texture: TextureHandle) -> Result<Vec<u8>, RenderError> {
+        let ctx = self.require_context()?;
+        if self.in_pass {
+            return Err(RenderError::Other("read_pixels inside a pass".into()));
+        }
+        let Some((tex, fbo, w, h)) = self.textures.get(texture.0 as usize).copied() else {
+            return Err(RenderError::InvalidHandle("texture"));
+        };
+        let Some(fbo) = fbo else {
+            return Err(RenderError::Other("read target is not a render target".into()));
+        };
+        let _ = tex;
+        unsafe {
+            ctx.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(fbo));
+            // Attach the target for drawing too (the render path binds the
+            // FRAMEBUFFER target in begin_pass; rebind here defensively).
+            ctx.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+            let status = ctx.check_framebuffer_status(glow::FRAMEBUFFER);
+            let gl_err = ctx.get_error();
+            let mut pixels = vec![0u8; (w * h * 4) as usize];
+            ctx.read_pixels(
+                0,
+                0,
+                w as i32,
+                h as i32,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelPackData::Slice(pixels.as_mut_slice()),
+            );
+            ctx.get_error(); // clear GL_READ_WRITE done flag
+            ctx.bind_framebuffer(glow::FRAMEBUFFER, None);
+            ctx.bind_framebuffer(glow::READ_FRAMEBUFFER, None);
+            if status != glow::FRAMEBUFFER_COMPLETE {
+                return Err(RenderError::Other(format!(
+                    "FBO incomplete (status 0x{status:04X}, glError 0x{gl_err:04X}) at readback"
+                )));
+            }
+            let _ = gl_err;
+            // glReadPixels reads bottom-to-top (FBO origin at bottom-left);
+            // flip rows for parity with the Vulkan copy-image-to-buffer
+            // readback (top-to-bottom).
+            let stride = (w * 4) as usize;
+            let mut out = vec![0u8; pixels.len()];
+            for row in 0..h as usize {
+                let src = row * stride;
+                let dst = (h as usize - 1 - row) * stride;
+                out[dst..dst + stride].copy_from_slice(&pixels[src..src + stride]);
+            }
+            ctx.bind_framebuffer(glow::READ_FRAMEBUFFER, None);
+            Ok(out)
+        }
     }
 }
 

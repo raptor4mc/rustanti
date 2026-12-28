@@ -327,5 +327,16 @@ pub trait RenderBackend: Send {
         instance_count: u32,
         push_constants: &[u8],
     ) -> Result<(), RenderError>;
+    /// Binds the geometry to draw: vertex + index buffers. Must be called
+    /// inside a pass before `draw_indexed`.
+    fn bind_geometry(
+        &mut self,
+        vertex: BufferHandle,
+        index: BufferHandle,
+    ) -> Result<(), RenderError>;
+
+    /// Reads back the given render-target texture as RGBA8, top-to-bottom
+    /// (device copy on Vulkan, `glReadPixels` on GL). Outside a pass.
+    fn read_pixels(&mut self, texture: TextureHandle) -> Result<Vec<u8>, RenderError>;
     fn present(&mut self) -> Result<(), RenderError>;
 }

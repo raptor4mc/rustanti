@@ -2,6 +2,44 @@
 
 Render backend foundation for the Luanti Rust port.
 
+## Device execution (CPU drivers, tested)
+
+Both backends are **execution-tested on real CPU drivers** (Mesa llvmpipe),
+not just compile-checked — `tests/device_exec.rs` clears to a known color,
+draws one vertex-colored triangle through the real driver path, reads the
+pixels back, asserts corner/background + triangle-coverage colors, and
+writes PNG screenshots to `screenshots/` (`vulkan_triangle.png`,
+`opengl_triangle.png`) with a tiny hand-rolled PNG writer (no deps).
+
+* **Vulkan** (`headless_vulkan::HeadlessDevice`): the system loader
+  (`Entry::load` → `libvulkan.so.1`, ICD set includes Mesa's lvp), real
+  device on llvmpipe, fully offscreen: color-attachment image → render pass
+  → `vkCmdCopyImageToBuffer` → host-visible readback. Shaders are the
+  shared GLSL in `assets/triangle.{vert,frag}` compiled once with
+  `glslangValidator -V` (Vulkan env: `gl_VertexIndex`) and embedded via
+  `include_bytes!`.
+* **OpenGL** (`opengl::OpenGLBackend::with_egl_headless` + `egl` module):
+  EGL **surfaceless** platform (Mesa) via `eglGetPlatformDisplayEXT`
+  resolved through `eglGetProcAddress`, context created with
+  `EGL_NO_CONFIG_KHR` (Mesa surfaceless exposes **no configs** but supports
+  `EGL_KHR_no_config_context`/configless contexts), `eglMakeCurrent` with
+  `EGL_NO_SURFACE` — then the normal trait path (FBO, `glShaderSource`
+  with the equivalent `gl_VertexID` GLSL, `glReadPixels`).
+* Driver quirks hit on llvmpipe: tiny DEVICE_LOCAL heap (memory-type search
+  prefers DEVICE_LOCAL but falls back), Vulkan NDC y-down vs GL (the two
+  screenshots are vertical mirrors — pixel assertions are
+  orientation-agnostic), GL core profile requires a bound VAO (backend
+  owns one), `glReadPixels` returns bottom-to-top rows (backend flips to
+  top-to-bottom for parity with the Vulkan copy path), and glvnd's EGL
+  dispatches the surfaceless platform only via the `EGL_PLATFORM=surfaceless`
+  environment (set by the backend when unset).
+* The factory (`factory::real_constructors`) probes the real device: the
+  Vulkan thunk opens the real loader/device and, because the general
+  `VulkanBackend` resource path is still pending, reports
+  `BackendUnavailable` (with the probed device name) which triggers the
+  documented runtime fallback; the OpenGL thunk constructs a working
+  headless EGL backend.
+
 **User-locked decision:** Vulkan is the default renderer with an OpenGL 3.3
 core fallback. Both backends implement **one submission API**
 (`backend::RenderBackend`), and selection/fallback happens at runtime:
